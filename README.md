@@ -71,6 +71,7 @@ The PCB has no voltage regulator. The 12 V only reaches the motor and the ULN200
 - **Never put 12 V on the 5 V line.** The D1 Mini's 5V pin can't take it.
 - **Plug in the 12 V supply before you plug USB into any D1 Mini, or unplug the converter first.** dmlambo writes in [issue #1](https://github.com/dmlambo/SplitFlap/issues/1) that the converter "lets current pass through to the in side of the board when powering from USB, which tries to power the motors", and suggests a diode on the master's 5 V input. We follow this rule instead, because a diode would lower the 5 V line by about 0.4 V. That the rule avoids the problem is our reading: with the 12 V on, the converter's input already sits at 12 V. Firmware updates don't need USB (see the FAQ).
 - **Testing a single module without the converter:** plug USB into its D1 Mini, which also powers the 5 V line, and connect 12 V to 12VIN for the motor.
+- **Testing just the motor:** flash [tools/motor_test/motor_test.ino](tools/motor_test/motor_test.ino) from the Arduino IDE (board "LOLIN(WEMOS) D1 R2 & mini"). It turns the motor one full turn as soon as the D1 Mini gets power, with the firmware's pins, direction and speed. Press reset to run it again. Afterwards, flash the real firmware again with `pio run -t upload`.
 
 ## FAQ
 ### How do I disconnect my display from the network?
