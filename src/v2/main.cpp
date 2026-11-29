@@ -11,10 +11,12 @@
 #include "BuildInfo.h"
 #include "ConfigStore.h"
 #include "Console.h"
+#include "Led.h"
 #include "Master.h"
 #include "MasterCommands.h"
 #include "Module.h"
 #include "ModuleCommands.h"
+#include "Motor.h"
 #include "Network.h"
 #include "PrintOut.h"
 #include "ResetCounter.h"
@@ -36,6 +38,7 @@ void setup() {
     pinMode(pin, OUTPUT);
     digitalWrite(pin, LOW);
   }
+  led::begin();
 
   const uint8_t presses = reset_counter::countBoot();
 
@@ -89,4 +92,7 @@ void loop() {
   module::update(gSerial);
   if (module::isMaster()) master::update(gSerial);
   reset_counter::update();
+
+  const bool stalled = motor::status().state == sf::MotorState::Stalled;
+  led::update(sf::ledPatternFor(stalled, module::isMaster() && !network::connected()));
 }

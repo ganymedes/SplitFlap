@@ -28,7 +28,7 @@ A rewrite of the firmware is in progress, see [Firmware rewrite](#firmware-rewri
 The new firmware is in [src/v2](src/v2), with its hardware-independent parts in [lib/sfcore](lib/sfcore) (unit tests: `pio test -e native`). It is a separate PlatformIO environment, `rewrite`, so `pio run` still builds the current firmware. The rewrite replaces it once it can do everything the current firmware does.
 
 **Works so far:**
-- **Module:** motor and hall sensor, serial console, and the module's side of the I2C bus for the coming master.
+- **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives only its own flap so far.
 
 **Not yet:** the master driving the other modules over I2C (phase 3), and updating the modules from the master.
@@ -81,6 +81,13 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 2. `jog 20`, then smaller steps, until the blank flap is fully shown. If you go too far, start again at step 1.
 3. `zero here` saves this position as the blank flap.
 4. Check a few characters, e.g. `show A`, `show M`, `show 9`.
+
+**Status LED:** the D1 Mini's blue LED is an error light, on every board:
+- **off:** everything works
+- **blinks fast** (4 times a second): the motor stalled, so the magnet didn't come. Check the motor and the hall sensor, then type `calibrate` (or click *Calibrate* on the web page). While it looks for the magnet, the LED is off.
+- **blinks slowly** (1 second on, 1 second off), master only: no WiFi. It is connecting, or the setup network is open.
+
+A stalled motor comes first. At power-on the LED flickers briefly; that's the ESP8266 starting.
 
 **Reset button:** pressing it 6 times in a row makes the board the master. On the master, 3 or more presses in a row make it forget the WiFi (so 6 presses do that too).
 
