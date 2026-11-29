@@ -38,8 +38,7 @@ void begin(sf::Out& log) {
     bus::begin(cfg.address);
     gBusOn = true;
   } else {
-    log.println("Master: WiFi, web page and API. For now it drives only its own flap; driving the");
-    log.println("other modules over I2C comes in phase 3 of the rewrite.");
+    log.println("Master: WiFi, web page, API, and the other modules over I2C");
   }
 
   motor::calibrate();  // find the magnet, then show flap 0

@@ -70,13 +70,33 @@
 
   <section class="card">
     <h2>Modules</h2>
-    <p class="muted">For now the master drives only its own flap; the other modules join in phase 3 of the firmware rewrite.</p>
+    <div class="actions top">
+      <button type="button" id="scan">Find modules</button>
+      <button type="button" id="calibrateAll">Calibrate all</button>
+      <button type="button" id="orderStart">Set order</button>
+    </div>
+    <p id="modulesMsg" class="msg"></p>
+
+    <div id="orderPanel" class="order" hidden>
+      <h3>Set the order</h3>
+      <p>Each module shows a letter now. Type the letters as you see them from left to right.
+        Type <b>-</b> for a place without a module, or whose flap doesn't move.</p>
+      <ul id="orderLetters" class="letters"></ul>
+      <form id="orderForm" class="inline">
+        <input id="order" placeholder="e.g. CABD" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button type="submit" class="primary">Save order</button>
+        <button type="button" id="orderCancel">Cancel</button>
+      </form>
+      <p id="orderMsg" class="msg"></p>
+    </div>
+
     <div class="scroll">
       <table>
-        <thead><tr><th>Pos.</th><th>Role</th><th>Chip</th><th>State</th><th>Flap</th><th>Steps/turn</th><th>Zero</th><th>Stalls</th><th></th></tr></thead>
+        <thead><tr><th>Pos.</th><th>Role</th><th>Chip</th><th>Addr.</th><th>State</th><th>Flap</th><th>Steps/turn</th><th>Zero</th><th>Stalls</th><th>Firmware</th><th></th></tr></thead>
         <tbody id="modules"></tbody>
       </table>
     </div>
+    <p class="muted small">Zero: the steps from the magnet to the blank flap. Type a new value and press Enter; the module turns to its flap again.</p>
   </section>
 
   <section class="card">

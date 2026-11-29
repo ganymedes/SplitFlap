@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "Crc.h"
+#include "FlapSet.h"
 #include "Protocol.h"
 
 using sf::BusCommand;
@@ -118,6 +119,45 @@ static void test_show_flaps_fits_27_modules_per_message() {
   TEST_ASSERT_EQUAL_size_t(0, encode(BusCommand::ShowFlaps, payload).size());
 }
 
+static void test_show_flaps_frames_for_a_line() {
+  std::vector<uint8_t> line(30);
+  for (size_t i = 0; i < line.size(); i++) line[i] = static_cast<uint8_t>(i % sf::kFlapCount);
+  std::vector<std::vector<uint8_t>> frames = sf::showFlapsFrames(line);
+  TEST_ASSERT_EQUAL_size_t(2, frames.size());  // 27 + 3
+
+  BusCommand c;
+  const uint8_t* p;
+  size_t n;
+  uint8_t flap = 0;
+  TEST_ASSERT_TRUE(sf::decodeCommand(frames[0].data(), frames[0].size(), c, p, n));
+  TEST_ASSERT_EQUAL(BusCommand::ShowFlaps, c);
+  TEST_ASSERT_TRUE(sf::flapForPosition(p, n, 26, flap));
+  TEST_ASSERT_EQUAL_UINT8(26, flap);
+  TEST_ASSERT_FALSE(sf::flapForPosition(p, n, 27, flap));
+  TEST_ASSERT_TRUE(sf::decodeCommand(frames[1].data(), frames[1].size(), c, p, n));
+  TEST_ASSERT_TRUE(sf::flapForPosition(p, n, 29, flap));
+  TEST_ASSERT_EQUAL_UINT8(29, flap);
+  TEST_ASSERT_FALSE(sf::flapForPosition(p, n, 26, flap));
+
+  TEST_ASSERT_EQUAL_size_t(1, sf::showFlapsFrames(std::vector<uint8_t>(10, 1)).size());
+  TEST_ASSERT_EQUAL_size_t(0, sf::showFlapsFrames({}).size());
+}
+
+static void test_unplace_and_addresses() {
+  std::vector<uint8_t> f = encode(BusCommand::Unplace, {0x0A});
+  TEST_ASSERT_EQUAL_size_t(4, f.size());
+  BusCommand c;
+  const uint8_t* p;
+  size_t n;
+  TEST_ASSERT_TRUE(sf::decodeCommand(f.data(), f.size(), c, p, n));
+  TEST_ASSERT_EQUAL(BusCommand::Unplace, c);
+  TEST_ASSERT_EQUAL_size_t(0, encode(BusCommand::Unplace, {}).size());
+
+  TEST_ASSERT_EQUAL_UINT8(0x08, sf::addressForPosition(0));
+  TEST_ASSERT_EQUAL_UINT8(0x3F, sf::addressForPosition(55));  // last one below the temporary range
+  TEST_ASSERT_EQUAL_UINT8(sf::kI2cAddressMax, sf::addressForPosition(sf::kMaxPosition));
+}
+
 static ModuleStatus sampleStatus() {
   ModuleStatus s;
   s.buildId = 0xDEADBEEF;
@@ -183,6 +223,8 @@ int main() {
   RUN_TEST(test_decode_rejects_unknown_commands_and_wrong_lengths);
   RUN_TEST(test_show_flaps);
   RUN_TEST(test_show_flaps_fits_27_modules_per_message);
+  RUN_TEST(test_show_flaps_frames_for_a_line);
+  RUN_TEST(test_unplace_and_addresses);
   RUN_TEST(test_status_round_trip);
   RUN_TEST(test_status_rejects_damage_and_mixed_replies);
   return UNITY_END();

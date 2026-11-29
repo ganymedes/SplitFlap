@@ -13,16 +13,27 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <vector>
+
+#include "ModuleConfig.h"
+
 namespace sf {
 
 constexpr uint8_t kProtocolVersion = 1;
 constexpr size_t kMaxFrameSize = 32;
 constexpr uint8_t kGeneralCallAddress = 0;
 
-// Modules without a position pick a random address in this range. The master
-// gives positioned modules an address of its own choice (any in 0x08-0x77).
+// Modules without a position pick a random address in this range. The order
+// wizard gives each placed module the address addressForPosition().
 constexpr uint8_t kTempAddressMin = 0x40;
 constexpr uint8_t kTempAddressMax = 0x77;
+
+// 0x08 + position: positions 0-55 lie below the temporary range. A higher
+// position can share an address with an unplaced module for a while; the
+// master's scan then moves the unplaced one (PickNewAddress).
+inline uint8_t addressForPosition(uint8_t position) {
+  return static_cast<uint8_t>(kI2cAddressMin + position);
+}
 
 enum class BusCommand : uint8_t {
   ShowFlap = 0x01,        // [flap]
@@ -31,10 +42,13 @@ enum class BusCommand : uint8_t {
   SetZeroOffset = 0x04,   // [steps u16]
   SetSpeed = 0x05,        // [rpm]
   SetDriveMode = 0x06,    // [DriveMode]
-  Assign = 0x07,          // [chip id u32][position][address]: only the module with that chip id
+  Assign = 0x07,          // [chip id u32][position][address]: only the module with that chip id;
+                          // address 0: pick a temporary one (with position kNoPosition)
   PickNewAddress = 0x08,  // [address]: modules without a position at that address pick another
   Reboot = 0x09,          // []
   FactoryReset = 0x0A,    // [chip id u32]: only the module with that chip id
+  Unplace = 0x0B,         // [address]: modules at that address forget their position and pick
+                          // a temporary address (two placed modules answered at one address)
 };
 
 const char* commandName(BusCommand command);
@@ -58,6 +72,10 @@ bool payloadOk(BusCommand command, const uint8_t* payload, size_t payloadLen);
 
 // For a ShowFlaps payload: the flap for `position`, if the message has one.
 bool flapForPosition(const uint8_t* payload, size_t payloadLen, uint8_t position, uint8_t& flap);
+
+// Builds the ShowFlaps messages for a whole line (flap per position, from 0),
+// kMaxFlapsPerFrame positions per message.
+std::vector<std::vector<uint8_t>> showFlapsFrames(const std::vector<uint8_t>& line);
 
 enum class MotorState : uint8_t {
   Idle = 0,     // standing still, flap known

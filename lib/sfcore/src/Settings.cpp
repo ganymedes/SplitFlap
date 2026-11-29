@@ -260,4 +260,37 @@ std::string parseDisplayRequest(ContentKind kind, const std::string& contentType
   return "";
 }
 
+std::string parseModulePatch(const std::string& json, ModulePatch& patch) {
+  JsonDocument doc;
+  DeserializationError error = deserializeJson(doc, json);
+  if (error) return std::string("invalid JSON: ") + error.c_str();
+  if (!doc.is<JsonObjectConst>()) return "expected a JSON object";
+  JsonObjectConst o = doc.as<JsonObjectConst>();
+
+  ModulePatch next;
+  std::string err;
+  long n = -1;
+  if (!(err = readNumber(o, "zeroOffset", 0, kMaxZeroOffset, n)).empty()) return err;
+  if (n >= 0) {
+    next.hasZeroOffset = true;
+    next.zeroOffset = static_cast<uint16_t>(n);
+  }
+  n = -1;
+  if (!(err = readNumber(o, "rpm", 1, kMaxRpm, n)).empty()) return err;
+  if (n >= 0) {
+    next.hasRpm = true;
+    next.rpm = static_cast<uint8_t>(n);
+  }
+  std::string drive;
+  if (!(err = readString(o, "drive", 4, false, drive)).empty()) return "drive must be wave or full";
+  if (!drive.empty()) {
+    if (drive != "wave" && drive != "full") return "drive must be wave or full";
+    next.hasDrive = true;
+    next.drive = drive == "full" ? DriveMode::Full : DriveMode::Wave;
+  }
+  if (!next.hasZeroOffset && !next.hasRpm && !next.hasDrive) return "give zeroOffset, rpm or drive";
+  patch = next;
+  return "";
+}
+
 }  // namespace sf

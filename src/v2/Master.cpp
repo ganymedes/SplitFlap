@@ -2,10 +2,12 @@
 
 #include <Arduino.h>
 
+#include "BusMaster.h"
 #include "ConfigStore.h"
 #include "FlapSet.h"
 #include "Module.h"
 #include "Network.h"
+#include "OrderWizard.h"
 #include "SettingsStore.h"
 #include "WebApi.h"
 
@@ -18,6 +20,11 @@ sf::DisplayEngine gEngine;
 bool gWebRunning = false;
 bool gPortalShown = false;
 std::string gShownIp;  // the IP address last shown on the flaps
+std::vector<uint8_t> gLastLine;  // sent to the modules last
+uint32_t gScanAt = 0;            // the first scan, once the modules have started
+
+// The modules start about as fast as the master; give them time for their I2C.
+constexpr uint32_t kFirstScanMs = 2000;
 
 void applyDisplaySettings() {
   gEngine.setWidth(gSettings.width);
@@ -25,10 +32,14 @@ void applyDisplaySettings() {
   gEngine.setPageMs(gSettings.pageSeconds * 1000u);
 }
 
-// Sends a line to the modules. For now only the master's own flap.
+// Sends a line to the modules: the master's own flap, and one broadcast for
+// the others. While the order wizard is open, the modules show its letters.
 void output(const std::vector<uint8_t>& line) {
+  if (wizard::active()) return;
+  gLastLine = line;
   const uint8_t pos = ownPosition();
   if (pos < line.size()) module::showFlap(line[pos]);
+  busmaster::broadcast(line);
 }
 
 std::vector<uint8_t> setupLine() {
@@ -69,6 +80,9 @@ void begin(sf::Out& log, sf::Console& console) {
   applyDisplaySettings();
   gEngine.show(gSettings.content, millis());
 
+  busmaster::begin();
+  gScanAt = (millis() + kFirstScanMs) | 1;
+
   network::configureTime(gSettings.timezone, gSettings.ntpServer);
   const std::string host = sf::hostnameFor(gSettings.name, ESP.getChipId());
   network::begin(host, log);
@@ -100,7 +114,17 @@ void update(sf::Out& log) {
   }
 
   refreshDisplay();
+
+  if (gScanAt && static_cast<int32_t>(millis() - gScanAt) >= 0) {
+    gScanAt = 0;
+    const busmaster::ScanReport r = busmaster::scan(log);
+    log.printf("Bus: %u modules found\n", static_cast<unsigned>(r.found));
+  }
+  busmaster::update(wizard::active() ? nullptr : &gLastLine, log);
+  wizard::update(log);
 }
+
+void resendLine() { output(network::portalActive() ? setupLine() : gEngine.line()); }
 
 void display(const sf::DisplayRequest& request) {
   if (request.seconds) {

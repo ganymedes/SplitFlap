@@ -10,7 +10,7 @@ constexpr size_t kCrcSize = 2;
 
 bool knownCommand(uint8_t c) {
   return c >= static_cast<uint8_t>(BusCommand::ShowFlap) &&
-         c <= static_cast<uint8_t>(BusCommand::FactoryReset);
+         c <= static_cast<uint8_t>(BusCommand::Unplace);
 }
 
 }  // namespace
@@ -27,6 +27,7 @@ const char* commandName(BusCommand command) {
     case BusCommand::PickNewAddress: return "pick new address";
     case BusCommand::Reboot: return "reboot";
     case BusCommand::FactoryReset: return "factory reset";
+    case BusCommand::Unplace: return "unplace";
   }
   return "?";
 }
@@ -43,6 +44,7 @@ bool payloadOk(BusCommand command, const uint8_t* payload, size_t len) {
     case BusCommand::PickNewAddress: return len == 1;
     case BusCommand::Reboot: return len == 0;
     case BusCommand::FactoryReset: return len == 4;
+    case BusCommand::Unplace: return len == 1;
   }
   return false;
 }
@@ -80,6 +82,21 @@ bool flapForPosition(const uint8_t* payload, size_t payloadLen, uint8_t position
   if (count != payloadLen - 2 || position < first || position - first >= count) return false;
   flap = payload[2 + (position - first)];
   return true;
+}
+
+std::vector<std::vector<uint8_t>> showFlapsFrames(const std::vector<uint8_t>& line) {
+  std::vector<std::vector<uint8_t>> frames;
+  for (size_t first = 0; first < line.size() && first <= 0xFF; first += kMaxFlapsPerFrame) {
+    const size_t count = line.size() - first < kMaxFlapsPerFrame ? line.size() - first : kMaxFlapsPerFrame;
+    uint8_t payload[2 + kMaxFlapsPerFrame];
+    payload[0] = static_cast<uint8_t>(first);
+    payload[1] = static_cast<uint8_t>(count);
+    for (size_t i = 0; i < count; i++) payload[2 + i] = line[first + i];
+    uint8_t frame[kMaxFrameSize];
+    const size_t n = encodeCommand(BusCommand::ShowFlaps, payload, 2 + count, frame, sizeof(frame));
+    frames.emplace_back(frame, frame + n);
+  }
+  return frames;
 }
 
 const char* motorStateName(MotorState state) {

@@ -12,6 +12,7 @@
 #include "DisplayEngine.h"
 #include "FlapSet.h"
 #include "Layout.h"
+#include "ModuleConfig.h"
 
 namespace sf {
 
@@ -70,5 +71,19 @@ using QueryParams = std::vector<std::pair<std::string, std::string>>;
 // Returns "" on success, else the problem.
 std::string parseDisplayRequest(ContentKind kind, const std::string& contentType, const std::string& body,
                                 const QueryParams& query, DisplayRequest& request);
+
+// What PATCH /api/modules/{id} asks for; only the fields given are set.
+struct ModulePatch {
+  bool hasZeroOffset = false;
+  uint16_t zeroOffset = 0;
+  bool hasRpm = false;
+  uint8_t rpm = 0;
+  bool hasDrive = false;
+  DriveMode drive = DriveMode::Wave;
+};
+
+// Reads {"zeroOffset": 0-4095, "rpm": 1-30, "drive": "wave" or "full"}.
+// Returns "" on success, else the problem.
+std::string parseModulePatch(const std::string& json, ModulePatch& patch);
 
 }  // namespace sf

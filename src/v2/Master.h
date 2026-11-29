@@ -1,8 +1,7 @@
 #pragma once
 
-// The master: what the display shows, its settings, the network and the web
-// server. For now it drives only its own flap; driving the other modules over
-// I2C comes in phase 3.
+// The master: what the display shows, its settings, the network, the web
+// server, and the other modules over I2C (BusMaster).
 
 #include <stdint.h>
 
@@ -25,6 +24,9 @@ void update(sf::Out& log);
 // for request.seconds.
 void display(const sf::DisplayRequest& request);
 void clear();
+
+// Sends the line shown now to all modules again (after the order wizard).
+void resendLine();
 
 const sf::DisplayEngine& engine();
 const sf::DisplaySettings& settings();

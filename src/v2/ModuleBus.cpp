@@ -102,10 +102,18 @@ void run(sf::BusCommand cmd, const uint8_t* p, size_t n, sf::Out& log) {
 
     case sf::BusCommand::Assign:
       if (sf::getU32(p) == chipId) {
-        if (module::setPosition(p[4]) && module::setAddress(p[5])) {
-          log.printf("I2C: now position %u, address 0x%02X\n", p[4], p[5]);
-        } else {
+        bool ok = module::setPosition(p[4]);
+        if (ok && p[5] == sf::kNoAddress) {
+          module::pickNewAddress();
+        } else if (ok) {
+          ok = module::setAddress(p[5]);
+        }
+        if (!ok) {
           countBad();
+        } else if (cfg.position == sf::kNoPosition) {
+          log.printf("I2C: no position now, address 0x%02X\n", cfg.address);
+        } else {
+          log.printf("I2C: now position %u, address 0x%02X\n", cfg.position, cfg.address);
         }
       }
       break;
@@ -126,6 +134,15 @@ void run(sf::BusCommand cmd, const uint8_t* p, size_t n, sf::Out& log) {
       if (sf::getU32(p) == chipId) {
         log.println("I2C: factory reset");
         module::factoryReset();
+      }
+      break;
+
+    case sf::BusCommand::Unplace:
+      if (cfg.address == p[0]) {
+        module::setPosition(sf::kNoPosition);
+        module::pickNewAddress();
+        log.printf("I2C: another placed module has this address; forgot the position, moved to 0x%02X\n",
+                   cfg.address);
       }
       break;
   }

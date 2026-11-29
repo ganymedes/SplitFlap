@@ -1,0 +1,44 @@
+#pragma once
+
+// The display's modules for the master's console and API: the master's own
+// flap and the modules on the bus, found by position or chip ID.
+
+#include <stdint.h>
+
+#include <string>
+#include <vector>
+
+#include "ModuleConfig.h"
+#include "Protocol.h"
+
+namespace ops {
+
+struct Target {
+  bool isMaster = false;
+  uint8_t address = 0;  // on the bus
+  uint32_t chipId = 0;
+};
+
+// `id` is a position ("3") or a chip ID in hex ("4D2C53"). Returns "" or the problem.
+std::string find(const std::string& id, Target& target);
+
+// Return false if the module didn't take it.
+bool calibrate(const Target& t);
+bool setZeroOffset(const Target& t, uint16_t steps);
+bool setSpeed(const Target& t, uint8_t rpm);
+bool setDriveMode(const Target& t, sf::DriveMode mode);
+bool reboot(const Target& t);
+
+void calibrateAll();
+
+struct Info {
+  bool isMaster = false;
+  bool missing = false;    // was found, doesn't answer now
+  uint8_t address = 0;     // on the bus; 0 for the master
+  sf::ModuleStatus status; // the master's own, or the module's last reply
+};
+
+// The master, then the bus modules by position (those without one last).
+std::vector<Info> list();
+
+}  // namespace ops

@@ -29,9 +29,9 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 
 **Works so far:**
 - **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
-- **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives only its own flap so far.
+- **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
 
-**Not yet:** the master driving the other modules over I2C (phase 3), and updating the modules from the master.
+**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: one module, and the master on its own. The bus between the master and other modules still needs its first test with 2–3 modules.
 
 **Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
@@ -73,6 +73,12 @@ On the master, `help` also lists these:
 | `settings` | Show the display settings |
 | `set <setting> <value>` | Change a display setting, e.g. `set width 10`, `set name kitchen` |
 | `wifi-reset yes` | Forget the WiFi and restart into the setup network |
+| `scan` | Look for the modules on the bus now and list them; moves modules that share an address |
+| `modules` | List the modules by position, with the places that have none |
+| `order` | Open the order wizard: every module shows a letter (see [Setting up the row](#setting-up-the-row)) |
+| `order <letters>` | Save the order, the letters from left to right (`-` for a place without a module); `order cancel` closes the wizard |
+| `calibrate-all` | Every module looks for its magnet again |
+| `module <position\|chip> <action>` | Control one module from the master. Actions: `calibrate`, `zero <steps>`, `speed <rpm>`, `drive wave\|full`, `reboot`. Example: `module 3 zero 120` |
 
 Settings changed with these commands are saved. The rewrite keeps its settings in a new EEPROM format and doesn't read the current firmware's settings.
 
@@ -81,6 +87,8 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 2. `jog 20`, then smaller steps, until the blank flap is fully shown. If you go too far, start again at step 1.
 3. `zero here` saves this position as the blank flap.
 4. Check a few characters, e.g. `show A`, `show M`, `show 9`.
+
+On a display, click *Clear* on the web page first, so the master wants the blank flap on every module too: the master sends a module its flap again if it has another one (`jog` and `zero here` it leaves alone). Or set the offset from the master: type it into the module's *Zero* field on the web page, or `module <position> zero <steps>`. The module turns to its flap again. One flap is about 45 steps (2038 steps / 45 flaps).
 
 **Status LED:** the D1 Mini's blue LED is an error light, on every board:
 - **off:** everything works
@@ -103,7 +111,7 @@ If the WiFi is gone for 5 minutes, the master opens the setup network again; it 
 
 The web page shows what's on the display now, and lets you:
 - show a text or the time, aligned, permanently or for a few seconds, with a preview of the pages
-- calibrate modules
+- see every place of the row and its module, look for modules, set the order, calibrate one module or all, and set a module's zero offset
 - change the settings: name, number of modules, flap set (`Ä Ö Ü` or `$ & #`), seconds per page, time zone and time server
 - see the firmware, WiFi and memory, restart, forget the WiFi
 - run console commands
@@ -114,12 +122,24 @@ The web page shows what's on the display now, and lets you:
 
 **Firmware update over WiFi:** open http://splitflap-xxxxxx.local/update and upload `.pio/build/rewrite/firmware.bin` (from `pio run -e rewrite`). This updates the master only.
 
+### Setting up the row
+The master drives the other modules over the I2C cable. The master board needs the two 4.7 kΩ pullups on SDA and SCL (see [Building Notes](#building-notes)), and every module needs its 12 V.
+
+1. Flash every board with this firmware (each starts as a module) and make one of them the master.
+2. Connect them and switch on. About 2 seconds after the start, the master looks for the modules. A new module picks a random address; if two pick the same one, their replies mix, and the master moves them apart.
+3. On the web page, click **Set order** (or type `order` on the master). Every module shows a letter, the master `A`.
+4. Type the letters as you see them from left to right, e.g. `CABD`, and click **Save order** (or `order CABD`). Type `-` for a place without a module, or whose flap doesn't move. Each module saves its position and the address for it (0x08 + position). The display's width becomes the number of places typed.
+
+The order stays saved on the modules. Run the wizard again after you swap or add modules; a module whose letter you leave out loses its position. The wizard closes by itself after 10 minutes.
+
+The master sends the whole line to all modules in one message (general call). It also reads one module's status every 150 ms and sends a module its flap again if it has another one, for example after it restarted. A module that doesn't answer 3 times in a row shows as *doesn't answer*, a place without a module as *no module*. The master finds a new module by itself within about 20 seconds; *Find modules* (or `scan`) looks at once. If two modules with a position share an address (e.g. one from the other display), *Find modules* makes both forget their position; run the wizard again.
+
 ### REST API
-The master's API takes and returns JSON. There's no login (meant for a home network), and any web page may call it (CORS). Errors come back as HTTP 400 or 404 with `{"error": "..."}`.
+The master's API takes and returns JSON. There's no login (meant for a home network), and any web page may call it (CORS). Errors come back as HTTP 400, 404 or 502 with `{"error": "..."}`.
 
 | Method | Path | Does |
 |---|---|---|
-| GET | `/api/status` | Everything below in one: name, network, time, firmware, display, modules |
+| GET | `/api/status` | Everything below in one: name, network, time, firmware, display, modules, and `orderWizard` (open or not) |
 | GET | `/api/display` | What's shown: `line`, `pages`, `page`, `permanent`, `temporary` (with `secondsLeft`) |
 | POST | `/api/display` | Show a text: `text`, `align` (`none`, `left`, `center`, `right`; default `center`), `seconds` (0 = until changed) |
 | POST | `/api/clock` | Show the time: `format` (strftime, default `%H:%M`), `align`, `seconds` |
@@ -127,13 +147,22 @@ The master's API takes and returns JSON. There's no login (meant for a home netw
 | POST | `/api/preview` | Like `/api/display` (add `?kind=clock` for a clock), but only returns the `pages` |
 | GET | `/api/settings` | The settings |
 | PATCH or POST | `/api/settings` | Change settings: `name`, `width`, `flapSet` (`umlauts` or `symbols`), `pageSeconds`, `timezone`, `ntpServer` |
-| GET | `/api/modules` | The modules (so far only the master itself) |
+| GET | `/api/modules` | The master and the modules on the bus: `position`, `address`, `state`, `flap`, `zeroOffset`, `rpm`, `drive`, `stalls`, `build`, `sameFirmware`, `missing` (doesn't answer) |
+| POST | `/api/modules/scan` | Look for modules now: `found`, `moved`, `unresolved` (addresses that still give mixed replies), `modules` |
+| PATCH | `/api/modules/{id}` | Change one module: `zeroOffset` (0–4095 steps), `rpm` (1–30), `drive` (`wave` or `full`) |
+| POST | `/api/modules/{id}/calibrate` | Calibrate one module |
+| POST | `/api/modules/{id}/reboot` | Restart one module |
 | POST | `/api/calibrate` | Calibrate all modules |
-| POST | `/api/modules/{position}/calibrate` | Calibrate one module |
+| GET | `/api/order` | The order wizard: `active`, and the `letters` shown (`letter`, `role`, `chipId`, `shown`) |
+| POST | `/api/order/start` | Open the order wizard: every module shows a letter |
+| POST | `/api/order` | Save the order: `{"order": "CAB-D"}`, `?order=CAB-D`, or the letters as a plain-text body |
+| POST | `/api/order/cancel` | Close the order wizard without changes |
 | POST | `/api/console` | Run a console command (plain-text body); returns its output as text |
 | POST | `/api/reboot` | Restart |
 | POST | `/api/wifi/reset` | Forget the WiFi and restart into the setup network |
 | GET, POST | `/update` | Firmware upload page |
+
+`{id}` is a module's position (`3`) or its chip ID (`4D2C53`). If a module doesn't take a command, the answer is HTTP 502.
 
 `/api/display` and `/api/clock` take the fields as JSON, as query parameters, or (`/api/display` only) the text as a plain-text body. Query parameters win. Examples:
 
@@ -145,6 +174,9 @@ curl -X POST http://splitflap-kitchen.local/api/display -H 'Content-Type: text/p
 curl -X POST 'http://splitflap-kitchen.local/api/clock?format=%25H:%25M'
 curl -X PATCH http://splitflap-kitchen.local/api/settings -H 'Content-Type: application/json' -d '{"width": 10}'
 curl http://splitflap-kitchen.local/api/status
+curl -X PATCH http://splitflap-kitchen.local/api/modules/3 -H 'Content-Type: application/json' -d '{"zeroOffset": 120}'
+curl -X POST http://splitflap-kitchen.local/api/order/start
+curl -X POST 'http://splitflap-kitchen.local/api/order?order=CABD'
 ```
 
 ## Wire implementation

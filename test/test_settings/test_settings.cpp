@@ -144,6 +144,35 @@ static void test_clock_request() {
   TEST_ASSERT_EQUAL_STRING("%H:%M:%S", r.content.text.c_str());
 }
 
+static void test_module_patch() {
+  sf::ModulePatch p;
+  TEST_ASSERT_EQUAL_STRING("", sf::parseModulePatch("{\"zeroOffset\": 120}", p).c_str());
+  TEST_ASSERT_TRUE(p.hasZeroOffset);
+  TEST_ASSERT_EQUAL_UINT16(120, p.zeroOffset);
+  TEST_ASSERT_FALSE(p.hasRpm);
+  TEST_ASSERT_FALSE(p.hasDrive);
+
+  TEST_ASSERT_EQUAL_STRING("", sf::parseModulePatch("{\"rpm\": 20, \"drive\": \"full\", \"zeroOffset\": 0}", p).c_str());
+  TEST_ASSERT_TRUE(p.hasZeroOffset);
+  TEST_ASSERT_EQUAL_UINT16(0, p.zeroOffset);
+  TEST_ASSERT_TRUE(p.hasRpm);
+  TEST_ASSERT_EQUAL_UINT8(20, p.rpm);
+  TEST_ASSERT_TRUE(p.hasDrive);
+  TEST_ASSERT_TRUE(p.drive == sf::DriveMode::Full);
+}
+
+static void test_module_patch_errors() {
+  sf::ModulePatch p;
+  p.zeroOffset = 7;
+  TEST_ASSERT_EQUAL_STRING("zeroOffset must be 0-4095", sf::parseModulePatch("{\"zeroOffset\": 5000}", p).c_str());
+  TEST_ASSERT_EQUAL_STRING("rpm must be 1-30", sf::parseModulePatch("{\"rpm\": 0}", p).c_str());
+  TEST_ASSERT_EQUAL_STRING("drive must be wave or full", sf::parseModulePatch("{\"drive\": \"fast\"}", p).c_str());
+  TEST_ASSERT_EQUAL_STRING("drive must be wave or full", sf::parseModulePatch("{\"drive\": 1}", p).c_str());
+  TEST_ASSERT_EQUAL_STRING("give zeroOffset, rpm or drive", sf::parseModulePatch("{}", p).c_str());
+  TEST_ASSERT_EQUAL_STRING("expected a JSON object", sf::parseModulePatch("[1]", p).c_str());
+  TEST_ASSERT_EQUAL_UINT16(7, p.zeroOffset);  // unchanged
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_defaults);
@@ -156,5 +185,7 @@ int main() {
   RUN_TEST(test_display_request_plain_text_and_query);
   RUN_TEST(test_display_request_errors);
   RUN_TEST(test_clock_request);
+  RUN_TEST(test_module_patch);
+  RUN_TEST(test_module_patch_errors);
   return UNITY_END();
 }

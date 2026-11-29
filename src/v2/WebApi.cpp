@@ -6,11 +6,13 @@
 #include <uri/UriBraces.h>
 
 #include "BuildInfo.h"
-#include "ConfigStore.h"
+#include "BusMaster.h"
 #include "FlapSet.h"
 #include "Master.h"
 #include "Module.h"
+#include "ModuleOps.h"
 #include "Network.h"
+#include "OrderWizard.h"
 #include "Settings.h"
 #include "WebAssets.h"
 
@@ -72,32 +74,63 @@ void addDisplay(JsonObject o) {
   }
 }
 
+std::string hex(uint32_t v, int digits) {
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%0*X", digits, static_cast<unsigned>(v));
+  return buf;
+}
+
+// The master and the modules on the bus (see ops::list). Places of the row
+// without a module aren't listed; the web page shows them from the width.
 void addModules(JsonArray a) {
-  // For now only the master itself; the other modules come with phase 3.
-  const sf::ModuleStatus s = module::status();
-  const sf::ModuleConfig& cfg = config::current();
-  JsonObject m = a.add<JsonObject>();
-  char hex[12];
-  m["position"] = master::ownPosition();
-  m["role"] = "master";
-  snprintf(hex, sizeof(hex), "%06X", static_cast<unsigned>(s.chipId));
-  m["chipId"] = hex;
-  m["state"] = sf::motorStateName(s.state);
-  if (s.flap == sf::kUnknownFlap) {
-    m["flap"] = nullptr;
-  } else {
-    m["flap"] = s.flap;
-    m["flapLabel"] = sf::flapLabel(s.flap, master::settings().flapSet);
+  for (const ops::Info& i : ops::list()) {
+    const sf::ModuleStatus& s = i.status;
+    JsonObject m = a.add<JsonObject>();
+    if (s.position == sf::kNoPosition) {
+      m["position"] = nullptr;
+    } else {
+      m["position"] = s.position;
+    }
+    m["role"] = i.isMaster ? "master" : "module";
+    m["chipId"] = hex(s.chipId, 6);
+    if (i.isMaster) {
+      m["address"] = nullptr;
+    } else {
+      m["address"] = "0x" + hex(i.address, 2);
+    }
+    m["missing"] = i.missing;
+    m["state"] = sf::motorStateName(s.state);
+    if (s.flap == sf::kUnknownFlap) {
+      m["flap"] = nullptr;
+    } else {
+      m["flap"] = s.flap;
+      m["flapLabel"] = sf::flapLabel(s.flap, master::settings().flapSet);
+    }
+    m["homed"] = (s.flags & sf::kFlagHomed) != 0;
+    m["stepsPerRev"] = s.stepsPerRev;
+    m["zeroOffset"] = s.zeroOffset;
+    m["rpm"] = s.rpm;
+    m["drive"] = s.driveMode == static_cast<uint8_t>(sf::DriveMode::Full) ? "full" : "wave";
+    m["stalls"] = s.stalls;
+    m["badFrames"] = s.badFrames;
+    m["build"] = hex(s.buildId, 8);
+    m["sameFirmware"] = s.buildId == build::id;
+    m["uptime"] = s.uptime;
   }
-  m["homed"] = (s.flags & sf::kFlagHomed) != 0;
-  m["stepsPerRev"] = s.stepsPerRev;
-  m["zeroOffset"] = cfg.zeroOffset;
-  m["rpm"] = cfg.rpm;
-  m["drive"] = cfg.driveMode == sf::DriveMode::Full ? "full" : "wave";
-  m["stalls"] = s.stalls;
-  snprintf(hex, sizeof(hex), "%08X", static_cast<unsigned>(s.buildId));
-  m["build"] = hex;
-  m["uptime"] = s.uptime;
+}
+
+void addOrder(JsonObject o) {
+  o["active"] = wizard::active();
+  JsonArray letters = o["letters"].to<JsonArray>();
+  if (!wizard::active()) return;
+  for (const wizard::Entry& e : wizard::entries()) {
+    JsonObject l = letters.add<JsonObject>();
+    const char letter[2] = {e.letter, 0};
+    l["letter"] = letter;
+    l["role"] = e.isMaster ? "master" : "module";
+    l["chipId"] = hex(e.chipId, 6);
+    l["shown"] = e.shown;
+  }
 }
 
 void handleStatus() {
@@ -132,6 +165,7 @@ void handleStatus() {
 
   addDisplay(doc["display"].to<JsonObject>());
   addModules(doc["modules"].to<JsonArray>());
+  doc["orderWizard"] = wizard::active();
   sendJson(200, doc);
 }
 
@@ -184,18 +218,99 @@ void handlePatchSettings() {
   sendSettings();
 }
 
-void handleCalibrateAt() {
-  uint32_t pos;
-  if (!sf::parseUint(gServer.pathArg(0).c_str(), 0, sf::kMaxPosition, pos)) {
-    sendError(400, "position must be 0-111");
+void sendModules() {
+  JsonDocument doc;
+  addModules(doc.to<JsonArray>());
+  sendJson(200, doc);
+}
+
+// For /api/modules/{id}/...: the module, or sends 404 and returns false.
+bool findTarget(ops::Target& t) {
+  std::string error = ops::find(gServer.pathArg(0).c_str(), t);
+  if (error.empty()) return true;
+  sendError(404, error);
+  return false;
+}
+
+void sendDone(bool ok) {
+  if (ok) {
+    gServer.send(204);
+  } else {
+    sendError(502, "the module didn't take it");
+  }
+}
+
+void handleModuleAction(bool (*action)(const ops::Target&)) {
+  ops::Target t;
+  if (findTarget(t)) sendDone(action(t));
+}
+
+void handlePatchModule() {
+  sf::ModulePatch patch;
+  std::string error = sf::parseModulePatch(body(), patch);
+  if (!error.empty()) {
+    sendError(400, error);
     return;
   }
-  if (pos != master::ownPosition()) {
-    sendError(404, "no module at this position (the master drives other modules from phase 3 on)");
+  ops::Target t;
+  if (!findTarget(t)) return;
+  bool ok = true;
+  if (patch.hasRpm) ok = ops::setSpeed(t, patch.rpm) && ok;
+  if (patch.hasDrive) ok = ops::setDriveMode(t, patch.drive) && ok;
+  if (patch.hasZeroOffset) ok = ops::setZeroOffset(t, patch.zeroOffset) && ok;
+  sendDone(ok);
+}
+
+void handleScan() {
+  sf::StringOut log;
+  const busmaster::ScanReport r = busmaster::scan(log);
+  JsonDocument doc;
+  doc["found"] = r.found;
+  doc["moved"] = r.moved;
+  JsonArray un = doc["unresolved"].to<JsonArray>();
+  for (uint8_t a : r.unresolved) un.add("0x" + hex(a, 2));
+  addModules(doc["modules"].to<JsonArray>());
+  sendJson(200, doc);
+}
+
+void sendOrder(int code) {
+  JsonDocument doc;
+  addOrder(doc.to<JsonObject>());
+  sendJson(code, doc);
+}
+
+void handleOrderStart() {
+  sf::StringOut log;
+  std::string error = wizard::start(log);
+  if (!error.empty()) {
+    sendError(400, error);
     return;
   }
-  module::calibrate();
-  gServer.send(204);
+  sendOrder(200);
+}
+
+// The letters: {"order": "BAC"}, ?order=BAC, or a plain-text body.
+void handleOrderFinish() {
+  std::string typed;
+  if (gServer.hasArg("order")) {
+    typed = gServer.arg("order").c_str();
+  } else if (contentType().rfind("application/json", 0) == 0) {
+    JsonDocument doc;
+    if (deserializeJson(doc, body()) || !doc["order"].is<const char*>()) {
+      sendError(400, "expected {\"order\": \"<letters from left to right>\"}");
+      return;
+    }
+    typed = doc["order"].as<const char*>();
+  } else {
+    typed = body();
+  }
+  sf::StringOut log;
+  std::string error = wizard::finish(typed, log);
+  if (!error.empty()) {
+    sendError(400, error);
+    return;
+  }
+  sendModules();
 }
 
 void handleConsole() {
@@ -251,16 +366,22 @@ void addRoutes() {
   gServer.on("/api/settings", HTTP_GET, sendSettings);
   gServer.on("/api/settings", HTTP_PATCH, handlePatchSettings);
   gServer.on("/api/settings", HTTP_POST, handlePatchSettings);
-  gServer.on("/api/modules", HTTP_GET, [] {
-    JsonDocument doc;
-    addModules(doc.to<JsonArray>());
-    sendJson(200, doc);
-  });
+  gServer.on("/api/modules", HTTP_GET, sendModules);
+  gServer.on("/api/modules/scan", HTTP_POST, handleScan);
+  gServer.on(UriBraces("/api/modules/{}"), HTTP_PATCH, handlePatchModule);
+  gServer.on(UriBraces("/api/modules/{}/calibrate"), HTTP_POST, [] { handleModuleAction(ops::calibrate); });
+  gServer.on(UriBraces("/api/modules/{}/reboot"), HTTP_POST, [] { handleModuleAction(ops::reboot); });
   gServer.on("/api/calibrate", HTTP_POST, [] {
-    module::calibrate();  // all modules from phase 3 on
+    ops::calibrateAll();
     gServer.send(204);
   });
-  gServer.on(UriBraces("/api/modules/{}/calibrate"), HTTP_POST, handleCalibrateAt);
+  gServer.on("/api/order", HTTP_GET, [] { sendOrder(200); });
+  gServer.on("/api/order/start", HTTP_POST, handleOrderStart);
+  gServer.on("/api/order", HTTP_POST, handleOrderFinish);
+  gServer.on("/api/order/cancel", HTTP_POST, [] {
+    wizard::cancel();
+    gServer.send(204);
+  });
   gServer.on("/api/console", HTTP_POST, handleConsole);
   gServer.on("/api/reboot", HTTP_POST, [] {
     gServer.send(204);
