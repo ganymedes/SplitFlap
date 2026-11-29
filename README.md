@@ -10,7 +10,7 @@ ESP8266 based controller for split flap display modules. The code is all-in-one,
 This design is mostly [David Königsmann's fantastic design](https://github.com/Dave19171/split-flap) with changes to improve printability, improve durability, or reduce filament use. Specifically the unit has been reduced to 8 characters so it could be printed on an Ender 3 V2. That said, most of the changes are just personal preference, and hats off to David for his great design.
 
 ## Printing
-Ready-to-print files for a **10-character** display are in [models/print](models/print/README.md). They use David's original 10-character case, the reinforced frame and rotors from this repo, and David's flaps (the umlaut-free set, matching the firmware). That folder has the quantities and print notes. The case pieces are up to about 241 mm long, so they need a bed larger than an Ender 3 V2's.
+Ready-to-print files for a **10-character** display are in [models/print](models/print/README.md). They use David's original 10-character case, the reinforced frame and rotors from this repo, and David's flaps with `Ä Ö Ü` (his umlaut-free alternative is included; see that folder's notes on firmware support). That folder has the quantities and print notes. The case pieces are up to about 241 mm long, so they need a bed larger than an Ender 3 V2's.
 
 The 8-character version described above is still available as a single assembly in [models/AssemblyWithChanges.step](models/AssemblyWithChanges.step).
 
