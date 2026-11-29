@@ -22,6 +22,8 @@ The main difference between the two projects is in the software. Since David's m
 Similarly, the web interface does a few things for you. There is a frontend to change what's displayed, and to change, for example, the timezone and date formating. However, there is also a RESTful API available if someone wanted to make their own front end.
 Finally, indeed the software uses the Arduino platform code, but rather than being an Arduino project, it is a PlatformIO project. This was important for organization, since the way Arudino mangles up your code means compartmentalizing is often impossible.
 
+A rewrite of the firmware is in progress. Its first building blocks are in [lib/sfcore](lib/sfcore), with unit tests in [test](test) (`pio test -e native`). The firmware doesn't use them yet; everything else in this README describes the current firmware.
+
 ## Wire implementation
 The ESP8266 core has a bad I2C implementation. I've patched it up manually to keep it from doing weird things, and destabilizing the system, such as doing clock stretching in odd places, or setting SDA low/high immediately before or after toggling SCL. I've also enabled GCALL by means of always responding ACK to address 0. It seems to work, but it is certainly being misused. 
 

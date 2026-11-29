@@ -22,13 +22,16 @@ The docs are `README.md`, the other `.md` files (such as `pcb/ORDERING.md` and `
 ESP8266 (Wemos D1 Mini) firmware for split-flap display modules, built with PlatformIO (`platformio.ini`, env `d1_mini`). Every module runs the same firmware. The master runs the web server and drives the other modules over I2C.
 
 - `src/`, `include/`: firmware sources (C++ / Arduino framework)
+- `lib/sfcore/`: the firmware rewrite's hardware-independent logic (namespace `sf`), not used by `src/` yet. It must not include Arduino headers, so it builds for the ESP8266 and for the unit tests on the computer.
+- `test/`: unit tests for `lib/sfcore` (Unity), one folder per test suite, shared helpers in `test/SfTestHelpers.h`
 - `data/`: web frontend, uploaded to the LittleFS filesystem
 - `models/`, `pcb/`: 3D models and PCB files
 - `guides/`: step-by-step build guides as PDFs (`guides/<name>.pdf`), each built from an HTML source in `guides/src/<name>/`. List every guide in the README's *Guides* section.
 
 ## Build
 
-- Build: `pio run`
+- Build: `pio run` (builds only `d1_mini`, the default env)
+- Unit tests: `pio test -e native` (needs a C++ compiler on the computer; run them before every commit that touches `lib/sfcore`)
 - Upload firmware: `pio run -t upload`
 - Upload filesystem (`data/`): `pio run -t uploadfs`
 - Serial monitor: `pio device monitor` (57600 baud)
