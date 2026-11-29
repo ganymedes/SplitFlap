@@ -41,3 +41,4 @@ ESP8266 (Wemos D1 Mini) firmware for split-flap display modules, built with Plat
 - `include/moduleVersion.h` is generated before every build by `randomInt.py`. It holds a random build ID that modules compare to check they run the same firmware. It is gitignored: never commit it and never edit it by hand.
 - `platformio.ini` uses a patched ESP8266 core (`dmlambo/ESP8266-Arduino-I2C`) for I2C stability. Don't replace it with the stock core.
 - Changing the `Config` struct breaks configs already saved in EEPROM on deployed modules (see README FAQ).
+- The rewrite's EEPROM format (`lib/sfcore/src/ModuleConfig.cpp`) survives updates as long as fields are only appended to the payload. Never move, resize or remove a field; raise the format version only for an incompatible change, which resets every module's settings.
