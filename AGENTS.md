@@ -21,8 +21,9 @@ The docs are `README.md`, the other `.md` files (such as `pcb/ORDERING.md` and `
 
 ESP8266 (Wemos D1 Mini) firmware for split-flap display modules, built with PlatformIO (`platformio.ini`, env `d1_mini`). Every module runs the same firmware. The master runs the web server and drives the other modules over I2C.
 
-- `src/`, `include/`: firmware sources (C++ / Arduino framework)
-- `lib/sfcore/`: the firmware rewrite's hardware-independent logic (namespace `sf`), not used by `src/` yet. It must not include Arduino headers, so it builds for the ESP8266 and for the unit tests on the computer.
+- `src/`, `include/`: the current firmware (C++ / Arduino framework), env `d1_mini`. Its sources are `src/` without `src/v2/`.
+- `src/v2/`: the firmware rewrite (work in progress, README *Firmware rewrite*), env `rewrite`. It is planned in phases; it replaces the current firmware once it can do everything that one does.
+- `lib/sfcore/`: the rewrite's hardware-independent logic (namespace `sf`): character set, layout, console, EEPROM config format, I2C protocol. It must not include Arduino headers, so it builds for the ESP8266 and for the unit tests on the computer.
 - `test/`: unit tests for `lib/sfcore` (Unity), one folder per test suite, shared helpers in `test/SfTestHelpers.h`
 - `data/`: web frontend, uploaded to the LittleFS filesystem
 - `models/`, `pcb/`: 3D models and PCB files
@@ -30,15 +31,18 @@ ESP8266 (Wemos D1 Mini) firmware for split-flap display modules, built with Plat
 
 ## Build
 
-- Build: `pio run` (builds only `d1_mini`, the default env)
+- Build: `pio run` (builds only `d1_mini`, the default env); the rewrite: `pio run -e rewrite`
 - Unit tests: `pio test -e native` (needs a C++ compiler on the computer; run them before every commit that touches `lib/sfcore`)
-- Upload firmware: `pio run -t upload`
+- Upload firmware: `pio run -t upload`, or `pio run -e rewrite -t upload`
 - Upload filesystem (`data/`): `pio run -t uploadfs`
-- Serial monitor: `pio device monitor` (57600 baud)
+- Serial monitor: `pio device monitor` (57600 baud), or `pio device monitor -e rewrite` (115200 baud)
 
 ## Gotchas
 
-- `include/moduleVersion.h` is generated before every build by `randomInt.py`. It holds a random build ID that modules compare to check they run the same firmware. It is gitignored: never commit it and never edit it by hand.
+- `include/moduleVersion.h` is generated before every `d1_mini` build by `randomInt.py`. It holds a random build ID that modules compare to check they run the same firmware. It is gitignored: never commit it and never edit it by hand.
+- The rewrite gets its build ID from `tools/build_info.py`, which passes defines to `src/v2/BuildInfo.cpp` only, so a build recompiles that one file.
+- `src/v2/` and `include/` both have a `Motor.h`. Inside `src/v2/`, include its own headers with quotes (`#include "Motor.h"`), which finds the file next to the including one first; never include `include/` headers from `src/v2/`.
+- The ESP8266 I2C slave takes and sends at most 32 bytes per transfer (`TWI_BUFFER_LENGTH` in the core), and its Wire callbacks run between passes of `loop()`, not as interrupts. Every message in `lib/sfcore/src/Protocol.h` must fit in 32 bytes.
 - `platformio.ini` uses a patched ESP8266 core (`dmlambo/ESP8266-Arduino-I2C`) for I2C stability. Don't replace it with the stock core.
 - Changing the `Config` struct breaks configs already saved in EEPROM on deployed modules (see README FAQ).
 - The rewrite's EEPROM format (`lib/sfcore/src/ModuleConfig.cpp`) survives updates as long as fields are only appended to the payload. Never move, resize or remove a field; raise the format version only for an incompatible change, which resets every module's settings.

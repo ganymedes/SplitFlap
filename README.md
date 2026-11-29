@@ -22,7 +22,51 @@ The main difference between the two projects is in the software. Since David's m
 Similarly, the web interface does a few things for you. There is a frontend to change what's displayed, and to change, for example, the timezone and date formating. However, there is also a RESTful API available if someone wanted to make their own front end.
 Finally, indeed the software uses the Arduino platform code, but rather than being an Arduino project, it is a PlatformIO project. This was important for organization, since the way Arudino mangles up your code means compartmentalizing is often impossible.
 
-A rewrite of the firmware is in progress. Its first building blocks are in [lib/sfcore](lib/sfcore), with unit tests in [test](test) (`pio test -e native`). The firmware doesn't use them yet; everything else in this README describes the current firmware.
+A rewrite of the firmware is in progress, see [Firmware rewrite](#firmware-rewrite-work-in-progress). Everything else in this README describes the current firmware.
+
+## Firmware rewrite (work in progress)
+The new firmware is in [src/v2](src/v2), with its hardware-independent parts in [lib/sfcore](lib/sfcore) (unit tests: `pio test -e native`). It is a separate PlatformIO environment, `rewrite`, so `pio run` still builds the current firmware. The rewrite replaces it once it can do everything the current firmware does.
+
+**Works so far:** one module on its own: motor and hall sensor, serial console, and the module's side of the I2C bus for the coming master. **Not yet:** the master (driving the other modules, WiFi, web UI, API, time).
+
+**Flash it** over USB (with 12 V on the motor, see [Power](#power)), then open the serial console at 115200 baud:
+
+```
+pio run -e rewrite -t upload
+pio device monitor -e rewrite
+```
+
+At power-on the module turns until the magnet passes the hall sensor, then shows the blank flap. If the magnet doesn't come within about 1⅛ turns, or the motor misses its flap, the module searches for the magnet once more; if that fails too, it stops and reports *stalled* until you type `calibrate`.
+
+Each turn between two magnet passes is measured, and the module uses the measured steps per turn (28BYJ-48 motors differ: about 2038 or 2048).
+
+**Serial commands** (`help` lists them):
+
+| Command | Does |
+|---|---|
+| `status` | Build, chip ID, role, position, I2C address, motor state, settings, hall sensor |
+| `flap <0-44>` | Turn to a flap by number (0 = blank) |
+| `show <character>` | Turn to the flap of a character, e.g. `show Ä` (Ä Ö Ü flap set) |
+| `calibrate` | Find the magnet again, then show the last flap again; clears a stall |
+| `jog <steps>` | Turn a few steps forward |
+| `zero [<steps> \| here]` | Show or set the zero offset (steps from the magnet to the blank flap); `here`: the flap shown now is the blank one |
+| `speed <1-30>` | Motor speed in rpm (default 15) |
+| `drive wave\|full` | One coil at a time (default) or two: more torque, about twice the motor current |
+| `address <8-119>` | I2C address (a new module picks a random one in 64-119) |
+| `position <0-111\|none>` | Place in the row, 0 = leftmost |
+| `role module\|master` | Make the board a module or the master; restarts |
+| `reboot` | Restart |
+| `factory-reset yes` | Erase all settings and restart |
+
+Settings changed with these commands are saved. The rewrite keeps its settings in a new EEPROM format and doesn't read the current firmware's settings.
+
+**Setting the zero offset:**
+1. `zero 0`, then `flap 0`: the motor stops right where it detects the magnet.
+2. `jog 20`, then smaller steps, until the blank flap is fully shown. If you go too far, start again at step 1.
+3. `zero here` saves this position as the blank flap.
+4. Check a few characters, e.g. `show A`, `show M`, `show 9`.
+
+**Reset button:** pressing it 6 times in a row makes the board the master. For now the master works like a module on its own, with the serial console only.
 
 ## Wire implementation
 The ESP8266 core has a bad I2C implementation. I've patched it up manually to keep it from doing weird things, and destabilizing the system, such as doing clock stretching in odd places, or setting SDA low/high immediately before or after toggling SCL. I've also enabled GCALL by means of always responding ACK to address 0. It seems to work, but it is certainly being misused. 

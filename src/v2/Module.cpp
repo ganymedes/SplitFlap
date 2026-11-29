@@ -1,0 +1,142 @@
+#include "Module.h"
+
+#include <Arduino.h>
+
+#include "BuildInfo.h"
+#include "ConfigStore.h"
+#include "ModuleBus.h"
+#include "Motor.h"
+
+namespace module {
+
+namespace {
+
+bool gBusOn = false;
+uint32_t gRebootAt = 0;
+
+uint8_t randomTempAddress(uint8_t avoid) {
+  const uint32_t range = sf::kTempAddressMax - sf::kTempAddressMin + 1;
+  uint8_t a;
+  do {
+    a = static_cast<uint8_t>(sf::kTempAddressMin + ESP.random() % range);
+  } while (a == avoid);
+  return a;
+}
+
+}  // namespace
+
+void begin(sf::Out& log) {
+  sf::ModuleConfig& cfg = config::current();
+  motor::begin(cfg);
+
+  if (cfg.role == sf::Role::Module) {
+    if (cfg.address == sf::kNoAddress) {
+      cfg.address = randomTempAddress(0);
+      config::save();
+      log.printf("Picked the I2C address 0x%02X\n", cfg.address);
+    }
+    bus::begin(cfg.address);
+    gBusOn = true;
+  } else {
+    log.println("Master: the master's features (I2C bus, WiFi, web) come in later phases of the");
+    log.println("rewrite. For now this board works as a stand-alone module: serial console only.");
+  }
+
+  motor::calibrate();  // find the magnet, then show flap 0
+}
+
+void update(sf::Out& log) {
+  motor::update(log);
+  if (gBusOn) bus::update(log);
+  if (gRebootAt && static_cast<int32_t>(millis() - gRebootAt) >= 0) {
+    Serial.flush();
+    ESP.restart();
+  }
+}
+
+bool isMaster() { return config::current().role == sf::Role::Master; }
+
+bool showFlap(uint8_t flap) { return motor::showFlap(flap); }
+
+void calibrate() { motor::calibrate(); }
+
+bool setZeroOffset(uint16_t steps) {
+  if (steps > sf::kMaxZeroOffset) return false;
+  config::current().zeroOffset = steps;
+  config::save();
+  motor::setZeroOffset(steps);
+  return true;
+}
+
+bool setSpeed(uint8_t rpm) {
+  if (rpm < 1 || rpm > sf::kMaxRpm) return false;
+  config::current().rpm = rpm;
+  config::save();
+  motor::setRpm(rpm);
+  return true;
+}
+
+bool setDriveMode(sf::DriveMode mode) {
+  if (mode != sf::DriveMode::Wave && mode != sf::DriveMode::Full) return false;
+  config::current().driveMode = mode;
+  config::save();
+  motor::setDriveMode(mode);
+  return true;
+}
+
+bool setAddress(uint8_t address) {
+  if (address < sf::kI2cAddressMin || address > sf::kI2cAddressMax) return false;
+  config::current().address = address;
+  config::save();
+  if (gBusOn) bus::setAddress(address);
+  return true;
+}
+
+bool setPosition(uint8_t position) {
+  if (position != sf::kNoPosition && position > sf::kMaxPosition) return false;
+  config::current().position = position;
+  config::save();
+  return true;
+}
+
+bool setRole(sf::Role role) {
+  if (role != sf::Role::Module && role != sf::Role::Master) return false;
+  config::current().role = role;
+  config::save();
+  rebootSoon();
+  return true;
+}
+
+void pickNewAddress() { setAddress(randomTempAddress(config::current().address)); }
+
+void rebootSoon() { gRebootAt = (millis() + 300) | 1; }
+
+void factoryReset() {
+  config::erase();
+  rebootSoon();
+}
+
+sf::ModuleStatus status() {
+  const sf::ModuleConfig& cfg = config::current();
+  const motor::Status m = motor::status();
+  sf::ModuleStatus st;
+  st.buildId = build::id;
+  st.chipId = ESP.getChipId();
+  st.position = cfg.position;
+  st.address = cfg.address;
+  st.state = m.state;
+  st.flap = m.flap;
+  st.targetFlap = m.targetFlap;
+  st.zeroOffset = cfg.zeroOffset;
+  st.stepsPerRev = m.stepsPerRev;
+  st.rpm = cfg.rpm;
+  st.driveMode = static_cast<uint8_t>(cfg.driveMode);
+  st.flags = (m.homed ? sf::kFlagHomed : 0) | (m.hallActive ? sf::kFlagHallActive : 0) |
+             (cfg.role == sf::Role::Master ? sf::kFlagMaster : 0);
+  st.uptime = millis() / 1000;
+  st.badFrames = bus::badFrames();
+  st.stalls = m.stalls;
+  return st;
+}
+
+}  // namespace module
