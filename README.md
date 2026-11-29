@@ -29,7 +29,7 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 
 **Works so far:** one module on its own: motor and hall sensor, serial console, and the module's side of the I2C bus for the coming master. **Not yet:** the master (driving the other modules, WiFi, web UI, API, time).
 
-**Flash it** over USB (with 12 V on the motor, see [Power](#power)), then open the serial console at 115200 baud:
+**Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud:
 
 ```
 pio run -e rewrite -t upload
@@ -115,8 +115,14 @@ The PCB has no voltage regulator. The 12 V only reaches the motor and the ULN200
 
 - **One 12 V → 5 V step-down converter per display.** Use one with a fixed 5 V output, rated 2.5 A or more. Our estimate, not measured: about 80 mA per D1 Mini, with short WiFi peaks above that, so about 1 A for 10 modules. Our pick is the Waveshare DC5-36-TO-DC3V3-5 (SKU 29035; 6–36 V in, 5 V up to 4 A out, set to 5 V from the factory). It sits next to module 1: its input is wired straight to the DC socket, together with the lead to module 1's 12VIN, and its output goes into module 1's free I2C-A (+ to 5V, − to GND). Step 7 of the [soldering guide](guides/soldering.pdf) shows how to make the leads, wire the DC socket and test everything.
 - **Never put 12 V on the 5 V line.** The D1 Mini's 5V pin can't take it.
-- **Plug in the 12 V supply before you plug USB into any D1 Mini, or unplug the converter first.** dmlambo writes in [issue #1](https://github.com/dmlambo/SplitFlap/issues/1) that the converter "lets current pass through to the in side of the board when powering from USB, which tries to power the motors", and suggests a diode on the master's 5 V input. We follow this rule instead, because a diode would lower the 5 V line by about 0.4 V. That the rule avoids the problem is our reading: with the 12 V on, the converter's input already sits at 12 V. Firmware updates don't need USB (see the FAQ).
-- **Testing a single module without the converter:** plug USB into its D1 Mini, which also powers the 5 V line, and connect 12 V to 12VIN for the motor.
+- **Unplug the converter's output from I2C-A before you plug USB into any D1 Mini.** With the converter on the 5 V line, USB doesn't work. Our test on 2026-11-29 (one module, D1 Mini V4 with USB-C, Waveshare converter in I2C-A, a Mac):
+  - USB first, then the 12 V: the D1 Mini dropped off USB.
+  - 12 V first, then USB: the Mac didn't detect the D1 Mini at all.
+  - USB alone (12 V unplugged, converter still attached): the motor hummed as soon as the firmware started stepping, and the D1 Mini dropped off USB a second later.
+  - Converter output unplugged, 12 V on 12VIN, USB: everything worked.
+
+  dmlambo describes the humming in [issue #1](https://github.com/dmlambo/SplitFlap/issues/1): the converter "lets current pass through to the in side of the board when powering from USB, which tries to power the motors". He suggests a diode on the master's 5 V input, which would lower the 5 V line by about 0.4 V. Our explanation of the rest, not measured: the D1 Mini connects its USB 5 V to its 5V pin without blocking the other direction, so the converter's 5 V reaches the USB cable, and the Mac refuses the connection or switches the port off. (We used to advise plugging in the 12 V before USB; the test showed that doesn't work.) Firmware updates don't need USB (see the FAQ).
+- **Testing a single module:** unplug the converter's output if it's wired to this module, plug USB into the D1 Mini, which then powers the 5 V line, and connect 12 V to 12VIN for the motor. In a chained display, also unplug the module's I2C cables, so USB only has to power this one D1 Mini.
 - **Testing just the motor:** flash [tools/motor_test/motor_test.ino](tools/motor_test/motor_test.ino) from the Arduino IDE (board "LOLIN(WEMOS) D1 R2 & mini"). It turns the motor one full turn as soon as the D1 Mini gets power, with the firmware's pins, direction and speed. The D1 Mini's onboard LED is on while the motor stands still and off while it turns. Press reset to run it again. Afterwards, flash the real firmware again with `pio run -t upload`.
 
 ## FAQ

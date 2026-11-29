@@ -258,7 +258,7 @@
     <p>Plug the D1 Mini back in: antenna toward the 9-pin header, USB end toward <i>USB MICRO</i> (Figures 2 and 3).</p>
     <p>Check the TX…5V row on top of the D1 Mini: the 5th hole from TX (D3) has no pin and no solder, as in Figure 7.</p>
     <p>The board is ready. Flash the firmware over USB with <code>pio run -t upload</code> and <code>pio run -t uploadfs</code>.</p>
-    <div class="note">Once the board is wired into a display with the 5 V converter, plug in the 12 V supply <b>before</b> you plug USB into any D1 Mini, or unplug the converter first. The board's designer reports that when the board runs from USB, current flows back through the converter into the 12 V side and tries to run the motors. See <i>Power</i> in the README.</div>
+    <div class="note">Once the board is wired into a display with the 5 V converter, <b>unplug the converter's output</b> (its plug in I2C-A of module 1) before you plug USB into any D1 Mini. With the converter on the 5 V line, USB doesn't work: in our test the D1 Mini dropped off USB or wasn't detected at all, and with USB alone, current flowed back through the converter and made the motor hum. In a chained display, also unplug the module's I2C cables, so USB only powers this one D1 Mini. The motor still needs 12 V on 12VIN. See <i>Power</i> in the README.</div>
   </div>
 </div>
 
@@ -466,7 +466,7 @@
   <li>Plug in the 12 V supply. Measure between 5V and GND on the free <b>I2C-B of module 10</b>, at the other end of the chain. It should be close to 5 V. Then the 5 V reaches every module.</li>
   <li>Unplug the supply. Slide the wide heat-shrink over the converter, or fix it in a small case, so no pad can touch another board or metal.</li>
 </ol>
-<div class="note">With the converter connected, plug in the 12 V supply <b>before</b> you plug USB into any D1 Mini (see step 6).</div>
+<div class="note">Before you plug USB into any D1 Mini, unplug the converter's output from I2C-A (see step 6).</div>
 
 <h2 class="pb">Why these fixes are needed</h2>
 <p>The PCB is built exactly as designed, and the design is missing four things. The README's <i>Building Notes</i> lists them, but they were never added to the schematic or the PCB.</p>
