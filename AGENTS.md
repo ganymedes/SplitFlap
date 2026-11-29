@@ -23,9 +23,10 @@ ESP8266 (Wemos D1 Mini) firmware for split-flap display modules, built with Plat
 
 - `src/`, `include/`: the current firmware (C++ / Arduino framework), env `d1_mini`. Its sources are `src/` without `src/v2/`.
 - `src/v2/`: the firmware rewrite (work in progress, README *Firmware rewrite*), env `rewrite`. It is planned in phases; it replaces the current firmware once it can do everything that one does.
-- `lib/sfcore/`: the rewrite's hardware-independent logic (namespace `sf`): character set, layout, console, EEPROM config format, I2C protocol. It must not include Arduino headers, so it builds for the ESP8266 and for the unit tests on the computer.
+- `lib/sfcore/`: the rewrite's hardware-independent logic (namespace `sf`): character set, layout, console, EEPROM config format, I2C protocol, display engine, settings and API request parsing. It must not include Arduino headers (ArduinoJson is fine), so it builds for the ESP8266 and for the unit tests on the computer.
+- `web/`: the rewrite's web page (plain HTML, CSS, JavaScript). `tools/embed_web.py` gzips it into `src/v2/WebAssets.cpp` before every `rewrite` build, so it ships inside the firmware.
 - `test/`: unit tests for `lib/sfcore` (Unity), one folder per test suite, shared helpers in `test/SfTestHelpers.h`
-- `data/`: web frontend, uploaded to the LittleFS filesystem
+- `data/`: the current firmware's web frontend, uploaded to the LittleFS filesystem
 - `models/`, `pcb/`: 3D models and PCB files
 - `guides/`: step-by-step build guides as PDFs (`guides/<name>.pdf`), each built from an HTML source in `guides/src/<name>/`. List every guide in the README's *Guides* section.
 
@@ -41,7 +42,8 @@ ESP8266 (Wemos D1 Mini) firmware for split-flap display modules, built with Plat
 
 - `include/moduleVersion.h` is generated before every `d1_mini` build by `randomInt.py`. It holds a random build ID that modules compare to check they run the same firmware. It is gitignored: never commit it and never edit it by hand.
 - The rewrite gets its build ID from `tools/build_info.py`, which passes defines to `src/v2/BuildInfo.cpp` only, so a build recompiles that one file.
-- `src/v2/` and `include/` both have a `Motor.h`. Inside `src/v2/`, include its own headers with quotes (`#include "Motor.h"`), which finds the file next to the including one first; never include `include/` headers from `src/v2/`.
+- `src/v2/` and `include/` both have a `Motor.h`. Inside `src/v2/`, include its own headers with quotes (`#include "Motor.h"`), which finds the file next to the including one first; never include `include/` headers from `src/v2/`. Keep `src/v2/` flat: from a subfolder, `#include "Motor.h"` would find `include/Motor.h` first. For the same reason, give no file in `lib/sfcore` or `src/v2` the name of a header in `include/` (that's why it's `DisplayEngine.h` and `WebApi.h`).
+- `src/v2/WebAssets.cpp` is generated from `web/` by `tools/embed_web.py` and gitignored: edit `web/`, never commit or edit that file.
 - The ESP8266 I2C slave takes and sends at most 32 bytes per transfer (`TWI_BUFFER_LENGTH` in the core), and its Wire callbacks run between passes of `loop()`, not as interrupts. Every message in `lib/sfcore/src/Protocol.h` must fit in 32 bytes.
 - `platformio.ini` uses a patched ESP8266 core (`dmlambo/ESP8266-Arduino-I2C`) for I2C stability. Don't replace it with the stock core.
 - Changing the `Config` struct breaks configs already saved in EEPROM on deployed modules (see README FAQ).

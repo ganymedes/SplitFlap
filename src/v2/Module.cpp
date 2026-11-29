@@ -38,8 +38,8 @@ void begin(sf::Out& log) {
     bus::begin(cfg.address);
     gBusOn = true;
   } else {
-    log.println("Master: the master's features (I2C bus, WiFi, web) come in later phases of the");
-    log.println("rewrite. For now this board works as a stand-alone module: serial console only.");
+    log.println("Master: WiFi, web page and API. For now it drives only its own flap; driving the");
+    log.println("other modules over I2C comes in phase 3 of the rewrite.");
   }
 
   motor::calibrate();  // find the magnet, then show flap 0

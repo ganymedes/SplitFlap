@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SplitFlap</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>SplitFlap <span id="name"></span></h1>
+  <div id="conn" class="pill">connecting…</div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Now showing</h2>
+    <div id="now" class="flaps"></div>
+    <p id="nowInfo" class="muted"></p>
+  </section>
+
+  <section class="card">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="text" role="tab">Text</button>
+      <button class="tab" data-tab="clock" role="tab">Clock</button>
+    </div>
+
+    <form id="showForm">
+      <div data-panel="text">
+        <label for="text">Text <span class="muted">(| starts a new line; long texts are shown page by page)</span></label>
+        <textarea id="text" rows="2" maxlength="512" placeholder="Hello world"></textarea>
+      </div>
+      <div data-panel="clock" hidden>
+        <label for="format">Format <span class="muted">(strftime: %H hour, %M minute, %d day, %m month, %Y year)</span></label>
+        <input id="format" list="formats" value="%H:%M">
+        <datalist id="formats">
+          <option value="%H:%M">12:34</option>
+          <option value="%d.%m.%Y">29.11.2026</option>
+          <option value="%H:%M|%d.%m.%Y">time, then date</option>
+          <option value="%a %d.%m.">Sun 29.11.</option>
+        </datalist>
+      </div>
+
+      <div class="row">
+        <div>
+          <span class="label">Align</span>
+          <div class="seg" id="align">
+            <button type="button" data-v="none">None</button>
+            <button type="button" data-v="left">Left</button>
+            <button type="button" data-v="center" class="on">Center</button>
+            <button type="button" data-v="right">Right</button>
+          </div>
+        </div>
+        <div>
+          <label for="seconds">Show for</label>
+          <div class="inline"><input id="seconds" type="number" min="0" max="86400" value="0"> s <span class="muted">(0 = until changed)</span></div>
+        </div>
+      </div>
+
+      <div class="label">Preview</div>
+      <div id="preview" class="pages"></div>
+
+      <div class="actions">
+        <button type="submit" class="primary">Show</button>
+        <button type="button" id="clear">Clear</button>
+      </div>
+      <p id="showMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Modules</h2>
+    <p class="muted">For now the master drives only its own flap; the other modules join in phase 3 of the firmware rewrite.</p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Pos.</th><th>Role</th><th>Chip</th><th>State</th><th>Flap</th><th>Steps/turn</th><th>Zero</th><th>Stalls</th><th></th></tr></thead>
+        <tbody id="modules"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Settings</h2>
+    <form id="settingsForm" class="grid">
+      <label>Name <span class="muted">(network name splitflap-…)</span><input name="name" maxlength="32"></label>
+      <label>Modules in the row<input name="width" type="number" min="1" max="112"></label>
+      <label>Flap set
+        <select name="flapSet">
+          <option value="umlauts">Ä Ö Ü</option>
+          <option value="symbols">$ &amp; #</option>
+        </select>
+      </label>
+      <label>Seconds per page<input name="pageSeconds" type="number" min="1" max="3600"></label>
+      <label class="wide">Time zone <span class="muted">(POSIX)</span>
+        <input name="timezone" list="zones" maxlength="63">
+        <datalist id="zones">
+          <option value="CET-1CEST,M3.5.0,M10.5.0/3">Zurich, Berlin, Vienna, Paris</option>
+          <option value="GMT0BST,M3.5.0/1,M10.5.0">London</option>
+          <option value="EST5EDT,M3.2.0,M11.1.0">New York</option>
+          <option value="PST8PDT,M3.2.0,M11.1.0">Los Angeles</option>
+          <option value="UTC0">UTC</option>
+        </datalist>
+      </label>
+      <label class="wide">Time server<input name="ntpServer" maxlength="63"></label>
+      <div class="actions wide"><button type="submit" class="primary">Save</button></div>
+      <p id="settingsMsg" class="msg wide"></p>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>System</h2>
+    <dl id="system" class="kv"></dl>
+    <div class="actions">
+      <a class="button" href="/update">Firmware update</a>
+      <button type="button" id="reboot">Restart</button>
+      <button type="button" id="wifiReset" class="danger">Forget WiFi</button>
+    </div>
+    <p id="systemMsg" class="msg"></p>
+
+    <h3>Console</h3>
+    <form id="consoleForm" class="inline">
+      <input id="command" placeholder="help" autocomplete="off" autocapitalize="off">
+      <button type="submit">Run</button>
+    </form>
+    <pre id="consoleOut"></pre>
+  </section>
+</main>
+
+<footer class="muted">API: see the README, section “REST API”.</footer>
+<script src="app.js"></script>
+</body>
+</html>

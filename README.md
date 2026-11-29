@@ -27,9 +27,13 @@ A rewrite of the firmware is in progress, see [Firmware rewrite](#firmware-rewri
 ## Firmware rewrite (work in progress)
 The new firmware is in [src/v2](src/v2), with its hardware-independent parts in [lib/sfcore](lib/sfcore) (unit tests: `pio test -e native`). It is a separate PlatformIO environment, `rewrite`, so `pio run` still builds the current firmware. The rewrite replaces it once it can do everything the current firmware does.
 
-**Works so far:** one module on its own: motor and hall sensor, serial console, and the module's side of the I2C bus for the coming master. **Not yet:** the master (driving the other modules, WiFi, web UI, API, time).
+**Works so far:**
+- **Module:** motor and hall sensor, serial console, and the module's side of the I2C bus for the coming master.
+- **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives only its own flap so far.
 
-**Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud:
+**Not yet:** the master driving the other modules over I2C (phase 3), and updating the modules from the master.
+
+**Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
 ```
 pio run -e rewrite -t upload
@@ -58,6 +62,18 @@ Each turn between two magnet passes is measured, and the module uses the measure
 | `reboot` | Restart |
 | `factory-reset yes` | Erase all settings and restart |
 
+On the master, `help` also lists these:
+
+| Command | Does |
+|---|---|
+| `text "<text>" [align] [seconds]` | Show a text; align `none`, `left`, `center` (default) or `right`; with seconds only for that long |
+| `clock ["<format>"] [align] [seconds]` | Show the time, default `%H:%M` |
+| `clear` | Show blanks |
+| `net` | WiFi, IP address, web address and time |
+| `settings` | Show the display settings |
+| `set <setting> <value>` | Change a display setting, e.g. `set width 10`, `set name kitchen` |
+| `wifi-reset yes` | Forget the WiFi and restart into the setup network |
+
 Settings changed with these commands are saved. The rewrite keeps its settings in a new EEPROM format and doesn't read the current firmware's settings.
 
 **Setting the zero offset:**
@@ -66,7 +82,60 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 3. `zero here` saves this position as the blank flap.
 4. Check a few characters, e.g. `show A`, `show M`, `show 9`.
 
-**Reset button:** pressing it 6 times in a row makes the board the master. For now the master works like a module on its own, with the serial console only.
+**Reset button:** pressing it 6 times in a row makes the board the master. On the master, 3 or more presses in a row make it forget the WiFi (so 6 presses do that too).
+
+### The master: WiFi and web page
+1. Make one board the master: type `role master` in its serial console, or press its reset button 6 times.
+2. Without saved WiFi, the master opens its own WiFi network, **SplitFlap-XXXX** (the last 4 hex digits of its chip ID), and shows `WIFI SETUP`. Join it with a phone. A setup page opens (if not, go to http://192.168.4.1). Pick your WiFi, enter the password and save. The master connects, and the setup network closes.
+3. Open **http://splitflap-xxxxxx.local/**, with the chip ID that `status` shows (e.g. `splitflap-4d2c53.local`), or the IP address that `net` shows. Once you give the display a name under *Settings* (e.g. `kitchen`), it is **http://splitflap-kitchen.local/**. Give each display its own name.
+
+If the WiFi is gone for 5 minutes, the master opens the setup network again; it closes as soon as the WiFi is back.
+
+The web page shows what's on the display now, and lets you:
+- show a text or the time, aligned, permanently or for a few seconds, with a preview of the pages
+- calibrate modules
+- change the settings: name, number of modules, flap set (`Ä Ö Ü` or `$ & #`), seconds per page, time zone and time server
+- see the firmware, WiFi and memory, restart, forget the WiFi
+- run console commands
+
+**Texts:** `|` starts a new line. A text longer than the display is shown page by page, by default 6 seconds per page. A permanent text is saved and shown again after a restart.
+
+**Time:** by default the time zone is Switzerland's (`CET-1CEST,M3.5.0,M10.5.0/3`), from `ch.pool.ntp.org`. Until the time is known, a clock shows `NO TIME`. A clock with seconds (`%S`) doesn't work: going from 9 to 0 takes the motor about 3 seconds.
+
+**Firmware update over WiFi:** open http://splitflap-xxxxxx.local/update and upload `.pio/build/rewrite/firmware.bin` (from `pio run -e rewrite`). This updates the master only.
+
+### REST API
+The master's API takes and returns JSON. There's no login (meant for a home network), and any web page may call it (CORS). Errors come back as HTTP 400 or 404 with `{"error": "..."}`.
+
+| Method | Path | Does |
+|---|---|---|
+| GET | `/api/status` | Everything below in one: name, network, time, firmware, display, modules |
+| GET | `/api/display` | What's shown: `line`, `pages`, `page`, `permanent`, `temporary` (with `secondsLeft`) |
+| POST | `/api/display` | Show a text: `text`, `align` (`none`, `left`, `center`, `right`; default `center`), `seconds` (0 = until changed) |
+| POST | `/api/clock` | Show the time: `format` (strftime, default `%H:%M`), `align`, `seconds` |
+| POST | `/api/clear` | Show blanks |
+| POST | `/api/preview` | Like `/api/display` (add `?kind=clock` for a clock), but only returns the `pages` |
+| GET | `/api/settings` | The settings |
+| PATCH or POST | `/api/settings` | Change settings: `name`, `width`, `flapSet` (`umlauts` or `symbols`), `pageSeconds`, `timezone`, `ntpServer` |
+| GET | `/api/modules` | The modules (so far only the master itself) |
+| POST | `/api/calibrate` | Calibrate all modules |
+| POST | `/api/modules/{position}/calibrate` | Calibrate one module |
+| POST | `/api/console` | Run a console command (plain-text body); returns its output as text |
+| POST | `/api/reboot` | Restart |
+| POST | `/api/wifi/reset` | Forget the WiFi and restart into the setup network |
+| GET, POST | `/update` | Firmware upload page |
+
+`/api/display` and `/api/clock` take the fields as JSON, as query parameters, or (`/api/display` only) the text as a plain-text body. Query parameters win. Examples:
+
+```
+curl -X POST http://splitflap-kitchen.local/api/display -H 'Content-Type: application/json' \
+     -d '{"text": "Hello world", "align": "left"}'
+curl -X POST 'http://splitflap-kitchen.local/api/display?text=Back%20soon&seconds=60'
+curl -X POST http://splitflap-kitchen.local/api/display -H 'Content-Type: text/plain' --data 'Hello|World'
+curl -X POST 'http://splitflap-kitchen.local/api/clock?format=%25H:%25M'
+curl -X PATCH http://splitflap-kitchen.local/api/settings -H 'Content-Type: application/json' -d '{"width": 10}'
+curl http://splitflap-kitchen.local/api/status
+```
 
 ## Wire implementation
 The ESP8266 core has a bad I2C implementation. I've patched it up manually to keep it from doing weird things, and destabilizing the system, such as doing clock stretching in odd places, or setting SDA low/high immediately before or after toggling SCL. I've also enabled GCALL by means of always responding ACK to address 0. It seems to work, but it is certainly being misused. 

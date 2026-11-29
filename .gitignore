@@ -16,3 +16,6 @@ CLAUDE.local.md
 
 # macOS
 .DS_Store
+
+# Generated before every `rewrite` build by tools/embed_web.py
+src/v2/WebAssets.cpp

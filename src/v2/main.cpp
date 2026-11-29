@@ -1,8 +1,9 @@
 // SplitFlap firmware rewrite. Work in progress, see README ("Firmware rewrite").
 //
 // Every board runs this firmware. Its role (module or master) is saved in
-// EEPROM. So far the firmware does the module's part: the motor, the serial
-// console and the I2C slave. The master's features come in later phases.
+// EEPROM. Every board drives its own motor and has a serial console. A module
+// listens on the I2C bus; the master runs WiFi, the web page and the API (it
+// drives the other modules from phase 3 on).
 
 #include <Arduino.h>
 
@@ -10,13 +11,17 @@
 #include "BuildInfo.h"
 #include "ConfigStore.h"
 #include "Console.h"
+#include "Master.h"
+#include "MasterCommands.h"
 #include "Module.h"
 #include "ModuleCommands.h"
+#include "Network.h"
 #include "PrintOut.h"
 #include "ResetCounter.h"
 
 namespace {
 
+constexpr uint8_t kPressesForWifiReset = 3;
 constexpr uint8_t kPressesForMaster = 6;
 
 PrintOut gSerial(Serial);
@@ -58,6 +63,15 @@ void setup() {
 
   gSerial.println();
   printModuleStatus(gSerial);
+
+  if (module::isMaster()) {
+    if (presses >= kPressesForWifiReset) {
+      gSerial.println("Forgetting the WiFi (reset button pressed 3 or more times)");
+      network::forgetWifi();
+    }
+    addMasterCommands(gConsole);
+    master::begin(gSerial, gConsole);
+  }
   gSerial.println("Type help for the commands.");
 }
 
@@ -73,5 +87,6 @@ void loop() {
   }
 
   module::update(gSerial);
+  if (module::isMaster()) master::update(gSerial);
   reset_counter::update();
 }
