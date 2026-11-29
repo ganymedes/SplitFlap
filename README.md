@@ -102,7 +102,7 @@ The web page shows what's on the display now, and lets you:
 
 **Texts:** `|` starts a new line. A text longer than the display is shown page by page, by default 6 seconds per page. A permanent text is saved and shown again after a restart.
 
-**Time:** by default the time zone is Switzerland's (`CET-1CEST,M3.5.0,M10.5.0/3`), from `ch.pool.ntp.org`. Until the time is known, a clock shows `NO TIME`. A clock with seconds (`%S`) doesn't work: going from 9 to 0 takes the motor about 3 seconds.
+**Time:** by default the time zone is Switzerland's (`CET-1CEST,M3.5.0,M10.5.0/3`), from `ch.pool.ntp.org`. Until the time is known, a clock shows `NO TIME`. A clock with seconds (`%H:%M:%S`) works, but with a gap: a drum only turns forward, and from 9 to 0 it passes 36 of its 45 flaps (blank, A–Z, Ä Ö Ü), about 3.2 seconds at 15 rpm. So every 10 seconds the last digit skips 0, 1 and 2 and shows 3 a little late; once a minute the tens digit takes about 3.6 seconds from 5 to 0. The motor of the last digit also runs every second. (Clean seconds would need drums with only digits for those two modules, for example `0123456789` four times plus `01234`; the firmware doesn't support such a flap set yet.)
 
 **Firmware update over WiFi:** open http://splitflap-xxxxxx.local/update and upload `.pio/build/rewrite/firmware.bin` (from `pio run -e rewrite`). This updates the master only.
 
