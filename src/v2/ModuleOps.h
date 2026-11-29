@@ -34,6 +34,7 @@ void calibrateAll();
 struct Info {
   bool isMaster = false;
   bool missing = false;    // was found, doesn't answer now
+  bool hasInfo = true;     // the info fields are known (build, zero offset, ...)
   uint8_t address = 0;     // on the bus; 0 for the master
   sf::ModuleStatus status; // the master's own, or the module's last reply
 };

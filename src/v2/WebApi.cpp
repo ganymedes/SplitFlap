@@ -107,15 +107,19 @@ void addModules(JsonArray a) {
       m["flapLabel"] = sf::flapLabel(s.flap, master::settings().flapSet);
     }
     m["homed"] = (s.flags & sf::kFlagHomed) != 0;
-    m["stepsPerRev"] = s.stepsPerRev;
-    m["zeroOffset"] = s.zeroOffset;
-    m["rpm"] = s.rpm;
-    m["drive"] = s.driveMode == static_cast<uint8_t>(sf::DriveMode::Full) ? "full" : "wave";
     m["stalls"] = s.stalls;
     m["badFrames"] = s.badFrames;
-    m["build"] = hex(s.buildId, 8);
-    m["sameFirmware"] = s.buildId == build::id;
-    m["uptime"] = s.uptime;
+    m["uptimeMinutes"] = s.uptimeMinutes;
+    if (i.hasInfo) {
+      m["stepsPerRev"] = s.stepsPerRev;
+      m["zeroOffset"] = s.zeroOffset;
+      m["rpm"] = s.rpm;
+      m["drive"] = s.driveMode == static_cast<uint8_t>(sf::DriveMode::Full) ? "full" : "wave";
+      m["build"] = hex(s.buildId, 8);
+      m["sameFirmware"] = s.buildId == build::id;
+    } else {  // not read yet
+      for (const char* k : {"stepsPerRev", "zeroOffset", "rpm", "drive", "build", "sameFirmware"}) m[k] = nullptr;
+    }
   }
 }
 
@@ -125,8 +129,7 @@ void addOrder(JsonObject o) {
   if (!wizard::active()) return;
   for (const wizard::Entry& e : wizard::entries()) {
     JsonObject l = letters.add<JsonObject>();
-    const char letter[2] = {e.letter, 0};
-    l["letter"] = letter;
+    l["letter"] = std::string(1, e.letter);  // a copy: ArduinoJson keeps char arrays by pointer
     l["role"] = e.isMaster ? "master" : "module";
     l["chipId"] = hex(e.chipId, 6);
     l["shown"] = e.shown;

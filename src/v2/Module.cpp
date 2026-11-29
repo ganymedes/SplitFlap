@@ -122,7 +122,6 @@ sf::ModuleStatus status() {
   st.buildId = build::id;
   st.chipId = ESP.getChipId();
   st.position = cfg.position;
-  st.address = cfg.address;
   st.state = m.state;
   st.flap = m.flap;
   st.targetFlap = m.targetFlap;
@@ -132,7 +131,8 @@ sf::ModuleStatus status() {
   st.driveMode = static_cast<uint8_t>(cfg.driveMode);
   st.flags = (m.homed ? sf::kFlagHomed : 0) | (m.hallActive ? sf::kFlagHallActive : 0) |
              (cfg.role == sf::Role::Master ? sf::kFlagMaster : 0);
-  st.uptime = millis() / 1000;
+  const uint32_t minutes = millis() / 60000;
+  st.uptimeMinutes = static_cast<uint16_t>(minutes > 0xFFFF ? 0xFFFF : minutes);
   st.badFrames = bus::badFrames();
   st.stalls = m.stalls;
   return st;

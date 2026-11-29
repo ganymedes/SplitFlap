@@ -28,18 +28,42 @@ uint8_t gProbeAddress = sf::kI2cAddressMin;
 
 enum class Reply { None, Ok, Mixed };
 
+}  // namespace
+
+size_t readRaw(uint8_t address, uint8_t* buf, size_t len);
+
+namespace {
+
 // None: nobody answers. Mixed: an answer that fails its check, usually two
-// modules answering at once.
-Reply readStatus(uint8_t address, sf::ModuleStatus& status, uint8_t tries) {
+// modules answering at once. Ok: `reply` holds the fields of that kind.
+Reply readReply(uint8_t address, sf::ReplyKind& kind, sf::ModuleStatus& reply, uint8_t tries) {
   Reply result = Reply::None;
   for (uint8_t i = 0; i < tries; i++) {
-    if (Wire.requestFrom(address, sf::kStatusSize, true) != sf::kStatusSize) return result;
-    uint8_t buf[sf::kStatusSize];
-    for (size_t j = 0; j < sf::kStatusSize; j++) buf[j] = static_cast<uint8_t>(Wire.read());
-    if (sf::decodeStatus(buf, sizeof(buf), status)) return Reply::Ok;
+    uint8_t buf[sf::kReplySize];
+    if (readRaw(address, buf, sizeof(buf)) != sizeof(buf)) return result;
+    sf::ModuleStatus s;
+    if (sf::decodeReply(buf, sizeof(buf), kind, s)) {
+      reply = s;
+      return Reply::Ok;
+    }
     result = Reply::Mixed;
   }
   return result;
+}
+
+// Reads until the module at `address` gave both replies (at most 4 reads).
+void complete(uint8_t address) {
+  for (uint8_t i = 0; i < 4; i++) {
+    const sf::BusModule* m = nullptr;
+    for (const sf::BusModule& b : gTable.modules()) {
+      if (b.address == address && !b.missing()) m = &b;
+    }
+    if (!m || (m->hasStatus && m->hasInfo)) return;
+    sf::ReplyKind kind;
+    sf::ModuleStatus reply;
+    if (readReply(address, kind, reply, kReadTries) != Reply::Ok) return;
+    gTable.answered(address, kind, reply, millis());
+  }
 }
 
 bool sendFrame(uint8_t address, const uint8_t* frame, size_t len) {
@@ -75,11 +99,12 @@ void pollNext(const std::vector<uint8_t>* line, sf::Out& log) {
   if (gTable.size() == 0) return;
   if (gPollIndex >= gTable.size()) gPollIndex = 0;
   const sf::BusModule polled = gTable.modules()[gPollIndex++];
-  sf::ModuleStatus st;
-  const Reply r = readStatus(polled.address, st, kReadTries);
+  sf::ReplyKind kind;
+  sf::ModuleStatus reply;
+  const Reply r = readReply(polled.address, kind, reply, kReadTries);
   if (r == Reply::Ok) {
-    gTable.answered(polled.address, st, millis());
-    fixFlap(polled.address, st, line);
+    gTable.answered(polled.address, kind, reply, millis());
+    if (kind == sf::ReplyKind::Status) fixFlap(polled.address, reply, line);
   } else {
     gTable.noAnswer(polled.address);
     if (r == Reply::Mixed) moveAway(polled.address, false, log);
@@ -99,12 +124,14 @@ void probeNext(sf::Out& log) {
     gProbeAddress = a >= sf::kI2cAddressMax ? sf::kI2cAddressMin : a + 1;
     if (gTable.liveAt(a)) continue;
 
-    sf::ModuleStatus st;
-    const Reply r = readStatus(a, st, 1);
+    sf::ReplyKind kind;
+    sf::ModuleStatus reply;
+    const Reply r = readReply(a, kind, reply, 1);
     if (r == Reply::Ok) {
-      const bool known = gTable.findChip(st.chipId) != nullptr;
-      gTable.answered(a, st, millis());
-      log.printf("Bus: module %06X %s at 0x%02X\n", static_cast<unsigned>(st.chipId),
+      const bool known = gTable.findChip(reply.chipId) != nullptr;
+      gTable.answered(a, kind, reply, millis());
+      complete(a);
+      log.printf("Bus: module %06X %s at 0x%02X\n", static_cast<unsigned>(reply.chipId),
                  known ? "answers now" : "found", a);
     } else if (r == Reply::Mixed) {
       moveAway(a, false, log);
@@ -150,10 +177,12 @@ ScanReport scan(sf::Out& log) {
   for (uint8_t round = 0; round < kScanRounds; round++) {
     mixed.clear();
     for (uint8_t a = sf::kI2cAddressMin; a <= sf::kI2cAddressMax; a++) {
-      sf::ModuleStatus st;
-      const Reply r = readStatus(a, st, kReadTries);
+      sf::ReplyKind kind;
+      sf::ModuleStatus reply;
+      const Reply r = readReply(a, kind, reply, kReadTries);
       if (r == Reply::Ok) {
-        gTable.answered(a, st, millis());
+        gTable.answered(a, kind, reply, millis());
+        complete(a);
       } else if (r == Reply::Mixed) {
         mixed.push_back(a);
       }
@@ -172,5 +201,11 @@ ScanReport scan(sf::Out& log) {
 }
 
 const sf::ModuleTable& table() { return gTable; }
+
+size_t readRaw(uint8_t address, uint8_t* buf, size_t len) {
+  const size_t n = Wire.requestFrom(address, len, true);
+  for (size_t i = 0; i < n; i++) buf[i] = static_cast<uint8_t>(Wire.read());
+  return n;
+}
 
 }  // namespace busmaster

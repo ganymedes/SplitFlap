@@ -110,11 +110,12 @@ static void test_show_flaps() {
   TEST_ASSERT_FALSE(sf::flapForPosition(p, n, 0xFF, flap));  // module without a position
 }
 
-static void test_show_flaps_fits_27_modules_per_message() {
-  std::vector<uint8_t> payload = {0, 27};
-  payload.resize(2 + 27, 5);
+static void test_show_flaps_fits_17_modules_per_message() {
+  TEST_ASSERT_EQUAL_size_t(17, sf::kMaxFlapsPerFrame);
+  std::vector<uint8_t> payload = {0, 17};
+  payload.resize(2 + 17, 5);
   TEST_ASSERT_EQUAL_size_t(sf::kMaxFrameSize, encode(BusCommand::ShowFlaps, payload).size());
-  payload[1] = 28;
+  payload[1] = 18;
   payload.push_back(5);
   TEST_ASSERT_EQUAL_size_t(0, encode(BusCommand::ShowFlaps, payload).size());
 }
@@ -123,7 +124,7 @@ static void test_show_flaps_frames_for_a_line() {
   std::vector<uint8_t> line(30);
   for (size_t i = 0; i < line.size(); i++) line[i] = static_cast<uint8_t>(i % sf::kFlapCount);
   std::vector<std::vector<uint8_t>> frames = sf::showFlapsFrames(line);
-  TEST_ASSERT_EQUAL_size_t(2, frames.size());  // 27 + 3
+  TEST_ASSERT_EQUAL_size_t(2, frames.size());  // 17 + 13
 
   BusCommand c;
   const uint8_t* p;
@@ -131,13 +132,14 @@ static void test_show_flaps_frames_for_a_line() {
   uint8_t flap = 0;
   TEST_ASSERT_TRUE(sf::decodeCommand(frames[0].data(), frames[0].size(), c, p, n));
   TEST_ASSERT_EQUAL(BusCommand::ShowFlaps, c);
-  TEST_ASSERT_TRUE(sf::flapForPosition(p, n, 26, flap));
-  TEST_ASSERT_EQUAL_UINT8(26, flap);
-  TEST_ASSERT_FALSE(sf::flapForPosition(p, n, 27, flap));
+  TEST_ASSERT_TRUE(sf::flapForPosition(p, n, 16, flap));
+  TEST_ASSERT_EQUAL_UINT8(16, flap);
+  TEST_ASSERT_FALSE(sf::flapForPosition(p, n, 17, flap));
   TEST_ASSERT_TRUE(sf::decodeCommand(frames[1].data(), frames[1].size(), c, p, n));
   TEST_ASSERT_TRUE(sf::flapForPosition(p, n, 29, flap));
   TEST_ASSERT_EQUAL_UINT8(29, flap);
-  TEST_ASSERT_FALSE(sf::flapForPosition(p, n, 26, flap));
+  TEST_ASSERT_FALSE(sf::flapForPosition(p, n, 16, flap));
+  for (const std::vector<uint8_t>& f : frames) TEST_ASSERT_TRUE(f.size() <= sf::kMaxFrameSize);
 
   TEST_ASSERT_EQUAL_size_t(1, sf::showFlapsFrames(std::vector<uint8_t>(10, 1)).size());
   TEST_ASSERT_EQUAL_size_t(0, sf::showFlapsFrames({}).size());
@@ -160,59 +162,91 @@ static void test_unplace_and_addresses() {
 
 static ModuleStatus sampleStatus() {
   ModuleStatus s;
-  s.buildId = 0xDEADBEEF;
   s.chipId = 0x00ABCDEF;
   s.position = 4;
-  s.address = 0x0C;
   s.state = sf::MotorState::Moving;
+  s.flags = sf::kFlagHomed | sf::kFlagHallActive;
   s.flap = sf::kUnknownFlap;
   s.targetFlap = 27;
+  s.stalls = 1;
+  s.badFrames = 2;
+  s.uptimeMinutes = 4321;
+  s.buildId = 0xDEADBEEF;
   s.zeroOffset = 321;
   s.stepsPerRev = 2038;
   s.rpm = 15;
   s.driveMode = 1;
-  s.flags = sf::kFlagHomed | sf::kFlagHallActive;
-  s.uptime = 123456;
-  s.badFrames = 2;
-  s.stalls = 1;
   return s;
 }
 
-static void test_status_round_trip() {
-  uint8_t buf[sf::kMaxFrameSize];
-  TEST_ASSERT_EQUAL_size_t(sf::kStatusSize, sf::encodeStatus(sampleStatus(), buf, sizeof(buf)));
+static void test_both_replies_round_trip() {
+  uint8_t status[sf::kReplySize];
+  uint8_t info[sf::kReplySize];
+  TEST_ASSERT_EQUAL_size_t(sf::kReplySize, sf::encodeStatus(sampleStatus(), status, sizeof(status)));
+  TEST_ASSERT_EQUAL_size_t(sf::kReplySize, sf::encodeInfo(sampleStatus(), info, sizeof(info)));
+  TEST_ASSERT_EQUAL_UINT8(0x21, status[0]);  // protocol 2, status
+  TEST_ASSERT_EQUAL_UINT8(0x22, info[0]);    // protocol 2, info
+
   ModuleStatus s;
-  TEST_ASSERT_TRUE(sf::decodeStatus(buf, sf::kStatusSize, s));
-  TEST_ASSERT_TRUE(s == sampleStatus());
-  TEST_ASSERT_EQUAL_size_t(0, sf::encodeStatus(sampleStatus(), buf, sf::kStatusSize - 1));
+  sf::ReplyKind kind;
+  TEST_ASSERT_TRUE(sf::decodeReply(status, sizeof(status), kind, s));
+  TEST_ASSERT_TRUE(kind == sf::ReplyKind::Status);
+  TEST_ASSERT_EQUAL_UINT32(0x00ABCDEF, s.chipId);
+  TEST_ASSERT_EQUAL_UINT8(4, s.position);
+  TEST_ASSERT_EQUAL_UINT8(27, s.targetFlap);
+  TEST_ASSERT_EQUAL_UINT16(4321, s.uptimeMinutes);
+  TEST_ASSERT_EQUAL_UINT32(0, s.buildId);  // not in a status reply
+
+  TEST_ASSERT_TRUE(sf::decodeReply(info, sizeof(info), kind, s));
+  TEST_ASSERT_TRUE(kind == sf::ReplyKind::Info);
+  TEST_ASSERT_TRUE(s == sampleStatus());  // both together give everything
+
+  TEST_ASSERT_EQUAL_size_t(0, sf::encodeStatus(sampleStatus(), status, sf::kReplySize - 1));
+  TEST_ASSERT_EQUAL_size_t(0, sf::encodeInfo(sampleStatus(), info, sf::kReplySize - 1));
 }
 
-static void test_status_rejects_damage_and_mixed_replies() {
-  uint8_t a[sf::kStatusSize];
-  uint8_t b[sf::kStatusSize];
+static void test_reply_rejects_damage_and_mixed_replies() {
+  uint8_t a[sf::kReplySize];
+  uint8_t b[sf::kReplySize];
   sf::encodeStatus(sampleStatus(), a, sizeof(a));
   ModuleStatus other = sampleStatus();
   other.chipId = 0x00123456;
-  other.address = 0x0C;
   sf::encodeStatus(other, b, sizeof(b));
 
   ModuleStatus s;
-  for (size_t i = 0; i < sf::kStatusSize; i++) {
-    uint8_t bad[sf::kStatusSize];
-    for (size_t j = 0; j < sf::kStatusSize; j++) bad[j] = a[j];
+  sf::ReplyKind kind;
+  for (size_t i = 0; i < sf::kReplySize; i++) {
+    uint8_t bad[sf::kReplySize];
+    for (size_t j = 0; j < sf::kReplySize; j++) bad[j] = a[j];
     bad[i] ^= 0x04;
-    TEST_ASSERT_FALSE(sf::decodeStatus(bad, sizeof(bad), s));
+    TEST_ASSERT_FALSE(sf::decodeReply(bad, sizeof(bad), kind, s));
   }
 
   // Two modules answering at once: on the bus, a 0 from either wins
-  uint8_t mixed[sf::kStatusSize];
-  for (size_t j = 0; j < sf::kStatusSize; j++) mixed[j] = a[j] & b[j];
-  TEST_ASSERT_FALSE(sf::decodeStatus(mixed, sizeof(mixed), s));
+  uint8_t mixed[sf::kReplySize];
+  for (size_t j = 0; j < sf::kReplySize; j++) mixed[j] = a[j] & b[j];
+  TEST_ASSERT_FALSE(sf::decodeReply(mixed, sizeof(mixed), kind, s));
 
-  TEST_ASSERT_FALSE(sf::decodeStatus(a, sf::kStatusSize - 1, s));
-  uint8_t ff[sf::kStatusSize];
-  for (uint8_t& x : ff) x = 0xFF;
-  TEST_ASSERT_FALSE(sf::decodeStatus(ff, sizeof(ff), s));
+  TEST_ASSERT_FALSE(sf::decodeReply(a, sf::kReplySize - 1, kind, s));
+  uint8_t ff[sf::kReplySize];
+  for (uint8_t& x : ff) x = 0xFF;  // nothing sent
+  TEST_ASSERT_FALSE(sf::decodeReply(ff, sizeof(ff), kind, s));
+
+  // Another protocol version, with a correct CRC
+  uint8_t v1[sf::kReplySize];
+  sf::encodeStatus(sampleStatus(), v1, sizeof(v1));
+  v1[0] = 0x11;
+  sf::putU16(v1 + sf::kReplySize - 2, sf::crc16(v1, sf::kReplySize - 2));
+  TEST_ASSERT_FALSE(sf::decodeReply(v1, sizeof(v1), kind, s));
+}
+
+static void test_messages_fit_the_slave_timeout() {
+  // 10 ms per transfer, 0.36 ms per byte at 25 kHz, plus the address byte
+  TEST_ASSERT_TRUE((sf::kMaxFrameSize + 1) * 0.36 <= 8.5);
+  TEST_ASSERT_TRUE((sf::kReplySize + 1) * 0.36 <= 6.0);
+  uint8_t frame[sf::kMaxFrameSize];
+  const uint8_t assign[6] = {1, 2, 3, 4, 5, 6};
+  TEST_ASSERT_TRUE(sf::encodeCommand(BusCommand::Assign, assign, 6, frame, sizeof(frame)) > 0);
 }
 
 int main() {
@@ -222,10 +256,11 @@ int main() {
   RUN_TEST(test_decode_rejects_damage);
   RUN_TEST(test_decode_rejects_unknown_commands_and_wrong_lengths);
   RUN_TEST(test_show_flaps);
-  RUN_TEST(test_show_flaps_fits_27_modules_per_message);
+  RUN_TEST(test_show_flaps_fits_17_modules_per_message);
   RUN_TEST(test_show_flaps_frames_for_a_line);
   RUN_TEST(test_unplace_and_addresses);
-  RUN_TEST(test_status_round_trip);
-  RUN_TEST(test_status_rejects_damage_and_mixed_replies);
+  RUN_TEST(test_both_replies_round_trip);
+  RUN_TEST(test_reply_rejects_damage_and_mixed_replies);
+  RUN_TEST(test_messages_fit_the_slave_timeout);
   return UNITY_END();
 }

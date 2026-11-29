@@ -104,15 +104,15 @@ function moduleRow(m, width, twice) {
   const state = cell(tr, (m.missing ? "doesn't answer" : m.state) + (notes.length ? " · " + notes.join(", ") : ""));
   if (m.missing || m.state === "stalled" || twice) state.className = "warn";
   cell(tr, m.flap === null ? "–" : m.flap + " “" + m.flapLabel + "”");
-  cell(tr, m.stepsPerRev);
+  cell(tr, m.stepsPerRev ?? "–");
 
   const zero = document.createElement("input");
   zero.type = "number";
   zero.min = 0;
   zero.max = 4095;
-  zero.value = m.zeroOffset;
+  zero.value = m.zeroOffset ?? "";
   zero.className = "zero";
-  zero.disabled = m.missing;
+  zero.disabled = m.missing || m.zeroOffset === null;
   zero.onchange = async () => {
     try {
       await api("PATCH", "/api/modules/" + m.chipId, { zeroOffset: Number(zero.value) });
@@ -125,7 +125,8 @@ function moduleRow(m, width, twice) {
   };
   cell(tr, zero);
   cell(tr, m.stalls);
-  cell(tr, m.sameFirmware ? "same" : m.build + " (other)", m.sameFirmware ? "" : "warn");
+  if (m.sameFirmware === null) cell(tr, "–");
+  else cell(tr, m.sameFirmware ? "same" : m.build + " (other)", m.sameFirmware ? "" : "warn");
 
   const b = document.createElement("button");
   b.textContent = "Calibrate";

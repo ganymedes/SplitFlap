@@ -5,10 +5,16 @@
 // Master -> module: an I2C write to the module's address, or to address 0
 // (general call) for every module at once:
 //   [command][payload][CRC-16 of command and payload, little endian]
-// Module -> master: an I2C read of kStatusSize bytes, see ModuleStatus.
+// Module -> master: an I2C read of kReplySize bytes, a status or an info
+// reply (see ModuleStatus). The module sends an info reply on every 4th read
+// and right after its info changed, else a status reply.
 //
-// The ESP8266 I2C slave takes at most 32 bytes per transfer, so no message is
-// longer than kMaxFrameSize. All numbers are little endian.
+// Size limits: the ESP8266 I2C slave takes at most 32 bytes per transfer, and
+// it drops a transfer that isn't finished 10 ms after its start (twi_timeout_ms
+// in the core). At 25 kHz a byte takes 0.36 ms. So a write is at most
+// kMaxFrameSize bytes (8.3 ms with the address byte), and a reply kReplySize
+// (5.8 ms): during a read the module also holds the clock until its loop()
+// has prepared the reply. All numbers are little endian.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -19,8 +25,8 @@
 
 namespace sf {
 
-constexpr uint8_t kProtocolVersion = 1;
-constexpr size_t kMaxFrameSize = 32;
+constexpr uint8_t kProtocolVersion = 2;
+constexpr size_t kMaxFrameSize = 22;
 constexpr uint8_t kGeneralCallAddress = 0;
 
 // Modules without a position pick a random address in this range. The order
@@ -93,34 +99,45 @@ constexpr uint8_t kFlagHomed = 0x01;       // the motor knows its position
 constexpr uint8_t kFlagHallActive = 0x02;  // the magnet is at the sensor
 constexpr uint8_t kFlagMaster = 0x04;      // this module is the master
 
+// What the master knows about a module, from its two kinds of reply.
 struct ModuleStatus {
-  uint32_t buildId = 0;  // firmware build, see BuildInfo
-  uint32_t chipId = 0;   // unique per D1 Mini
+  // In both replies
+  uint32_t chipId = 0;  // unique per D1 Mini (24 bits)
+
+  // Status reply
   uint8_t position = 0xFF;
-  uint8_t address = 0;
   MotorState state = MotorState::Idle;
+  uint8_t flags = 0;
   uint8_t flap = kUnknownFlap;        // shown now; kUnknownFlap while moving or not homed
   uint8_t targetFlap = kUnknownFlap;  // last flap asked for
+  uint8_t stalls = 0;     // stalls since boot, stops at 255
+  uint8_t badFrames = 0;  // messages rejected since boot (bad CRC, length or command), stops at 255
+  uint16_t uptimeMinutes = 0;  // since boot, stops at 65535
+
+  // Info reply
+  uint32_t buildId = 0;  // firmware build, see BuildInfo
   uint16_t zeroOffset = 0;
   uint16_t stepsPerRev = 0;  // measured, or the nominal value until measured
   uint8_t rpm = 0;
   uint8_t driveMode = 0;
-  uint8_t flags = 0;
-  uint32_t uptime = 0;    // seconds since boot
-  uint8_t badFrames = 0;  // messages rejected since boot (bad CRC, length or command), stops at 255
-  uint8_t stalls = 0;     // stalls since boot, stops at 255
 };
 
 bool operator==(const ModuleStatus& a, const ModuleStatus& b);
 
-constexpr size_t kStatusSize = 29;  // version, fields, CRC-16
-static_assert(kStatusSize <= kMaxFrameSize, "status doesn't fit one I2C transfer");
+enum class ReplyKind : uint8_t { Status = 1, Info = 2 };
 
-// Returns kStatusSize, or 0 if outSize is too small.
+// Both replies: [protocol version << 4 | kind][chip id, 3 bytes][fields][CRC-16]
+constexpr size_t kReplySize = 15;
+static_assert(kReplySize <= 32, "a reply must fit one I2C transfer");
+
+// Write the status or the info reply of `status`. Return kReplySize, or 0 if
+// outSize is too small.
 size_t encodeStatus(const ModuleStatus& status, uint8_t* out, size_t outSize);
+size_t encodeInfo(const ModuleStatus& status, uint8_t* out, size_t outSize);
 
-// Checks length, protocol version and CRC.
-bool decodeStatus(const uint8_t* in, size_t len, ModuleStatus& status);
+// Checks length, protocol version, kind and CRC, then sets `kind` and the
+// fields of that reply (and chipId) in `status`; the others stay.
+bool decodeReply(const uint8_t* in, size_t len, ReplyKind& kind, ModuleStatus& status);
 
 // Little-endian helpers.
 inline uint16_t getU16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | p[1] << 8); }

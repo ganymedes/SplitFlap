@@ -68,8 +68,12 @@ void printModule(const ops::Info& i, const std::vector<ops::Info>& all, sf::Out&
     const char* label = sf::flapLabel(s.flap, master::settings().flapSet);
     out.printf("flap %2u \"%s\"", s.flap, label ? label : "?");
   }
-  out.printf("  zero %u, %u steps/turn, %u stalls", s.zeroOffset, s.stepsPerRev, s.stalls);
-  if (s.buildId != build::id) out.printf(", other firmware %08X", static_cast<unsigned>(s.buildId));
+  if (i.hasInfo) {
+    out.printf("  zero %u, %u steps/turn, %u stalls", s.zeroOffset, s.stepsPerRev, s.stalls);
+    if (s.buildId != build::id) out.printf(", other firmware %08X", static_cast<unsigned>(s.buildId));
+  } else {
+    out.printf("  %u stalls, settings not read yet", s.stalls);
+  }
   if (s.position == sf::kNoPosition) {
     out.print(", no position");
   } else if (s.position >= master::settings().width) {
@@ -161,6 +165,33 @@ void addMasterCommands(sf::Console& console) {
                    return false;
                  }
                  printModules(out);
+                 return true;
+               }});
+
+  console.add({"i2c-read", "<address, e.g. 0x50> [times]", "Read a module's status reply and show its bytes",
+               1, 2, true, [](const sf::Args& a, sf::Out& out) {
+                 const unsigned long addr = strtoul(a[0], nullptr, 0);
+                 uint32_t times = 1;
+                 if (addr < sf::kI2cAddressMin || addr > sf::kI2cAddressMax || (a.count() == 2 && !a.getUint(1, 1, 20, times))) {
+                   out.println("Address 0x08-0x77, times 1-20");
+                   return false;
+                 }
+                 for (uint32_t t = 0; t < times; t++) {
+                   uint8_t buf[sf::kReplySize];
+                   const size_t n = busmaster::readRaw(static_cast<uint8_t>(addr), buf, sizeof(buf));
+                   if (n == 0) {
+                     out.println("no answer");
+                     continue;
+                   }
+                   for (size_t i = 0; i < n; i++) out.printf("%02X ", buf[i]);
+                   sf::ModuleStatus st;
+                   sf::ReplyKind kind;
+                   if (!sf::decodeReply(buf, n, kind, st)) {
+                     out.println(" BAD");
+                   } else {
+                     out.println(kind == sf::ReplyKind::Status ? " status" : " info");
+                   }
+                 }
                  return true;
                }});
 

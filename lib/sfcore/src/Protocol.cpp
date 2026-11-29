@@ -110,55 +110,76 @@ const char* motorStateName(MotorState state) {
 }
 
 bool operator==(const ModuleStatus& a, const ModuleStatus& b) {
-  return a.buildId == b.buildId && a.chipId == b.chipId && a.position == b.position &&
-         a.address == b.address && a.state == b.state && a.flap == b.flap &&
-         a.targetFlap == b.targetFlap && a.zeroOffset == b.zeroOffset &&
-         a.stepsPerRev == b.stepsPerRev && a.rpm == b.rpm && a.driveMode == b.driveMode &&
-         a.flags == b.flags && a.uptime == b.uptime && a.badFrames == b.badFrames &&
-         a.stalls == b.stalls;
+  return a.chipId == b.chipId && a.position == b.position && a.state == b.state && a.flags == b.flags &&
+         a.flap == b.flap && a.targetFlap == b.targetFlap && a.stalls == b.stalls &&
+         a.badFrames == b.badFrames && a.uptimeMinutes == b.uptimeMinutes && a.buildId == b.buildId &&
+         a.zeroOffset == b.zeroOffset && a.stepsPerRev == b.stepsPerRev && a.rpm == b.rpm &&
+         a.driveMode == b.driveMode;
 }
+
+namespace {
+
+void putHeader(ReplyKind kind, uint32_t chipId, uint8_t* out) {
+  out[0] = static_cast<uint8_t>(kProtocolVersion << 4 | static_cast<uint8_t>(kind));
+  out[1] = static_cast<uint8_t>(chipId);
+  out[2] = static_cast<uint8_t>(chipId >> 8);
+  out[3] = static_cast<uint8_t>(chipId >> 16);
+}
+
+void putCrc(uint8_t* out) { putU16(out + kReplySize - kCrcSize, crc16(out, kReplySize - kCrcSize)); }
+
+}  // namespace
 
 size_t encodeStatus(const ModuleStatus& s, uint8_t* out, size_t outSize) {
-  if (outSize < kStatusSize) return 0;
-  out[0] = kProtocolVersion;
-  putU32(out + 1, s.buildId);
-  putU32(out + 5, s.chipId);
-  out[9] = s.position;
-  out[10] = s.address;
-  out[11] = static_cast<uint8_t>(s.state);
-  out[12] = s.flap;
-  out[13] = s.targetFlap;
-  putU16(out + 14, s.zeroOffset);
-  putU16(out + 16, s.stepsPerRev);
-  out[18] = s.rpm;
-  out[19] = s.driveMode;
-  out[20] = s.flags;
-  putU32(out + 21, s.uptime);
-  out[25] = s.badFrames;
-  out[26] = s.stalls;
-  putU16(out + 27, crc16(out, kStatusSize - kCrcSize));
-  return kStatusSize;
+  if (outSize < kReplySize) return 0;
+  putHeader(ReplyKind::Status, s.chipId, out);
+  out[4] = s.position;
+  out[5] = static_cast<uint8_t>(s.state);
+  out[6] = s.flags;
+  out[7] = s.flap;
+  out[8] = s.targetFlap;
+  out[9] = s.stalls;
+  out[10] = s.badFrames;
+  putU16(out + 11, s.uptimeMinutes);
+  putCrc(out);
+  return kReplySize;
 }
 
-bool decodeStatus(const uint8_t* in, size_t len, ModuleStatus& s) {
-  if (len != kStatusSize) return false;
-  if (getU16(in + kStatusSize - kCrcSize) != crc16(in, kStatusSize - kCrcSize)) return false;
-  if (in[0] != kProtocolVersion) return false;
-  s.buildId = getU32(in + 1);
-  s.chipId = getU32(in + 5);
-  s.position = in[9];
-  s.address = in[10];
-  s.state = static_cast<MotorState>(in[11]);
-  s.flap = in[12];
-  s.targetFlap = in[13];
-  s.zeroOffset = getU16(in + 14);
-  s.stepsPerRev = getU16(in + 16);
-  s.rpm = in[18];
-  s.driveMode = in[19];
-  s.flags = in[20];
-  s.uptime = getU32(in + 21);
-  s.badFrames = in[25];
-  s.stalls = in[26];
+size_t encodeInfo(const ModuleStatus& s, uint8_t* out, size_t outSize) {
+  if (outSize < kReplySize) return 0;
+  putHeader(ReplyKind::Info, s.chipId, out);
+  putU32(out + 4, s.buildId);
+  putU16(out + 8, s.zeroOffset);
+  putU16(out + 10, s.stepsPerRev);
+  out[12] = static_cast<uint8_t>((s.rpm & 0x7F) | (s.driveMode ? 0x80 : 0));
+  putCrc(out);
+  return kReplySize;
+}
+
+bool decodeReply(const uint8_t* in, size_t len, ReplyKind& kind, ModuleStatus& s) {
+  if (len != kReplySize) return false;
+  if (getU16(in + kReplySize - kCrcSize) != crc16(in, kReplySize - kCrcSize)) return false;
+  if (in[0] >> 4 != kProtocolVersion) return false;
+  const uint8_t k = in[0] & 0x0F;
+  if (k != static_cast<uint8_t>(ReplyKind::Status) && k != static_cast<uint8_t>(ReplyKind::Info)) return false;
+  kind = static_cast<ReplyKind>(k);
+  s.chipId = static_cast<uint32_t>(in[1]) | static_cast<uint32_t>(in[2]) << 8 | static_cast<uint32_t>(in[3]) << 16;
+  if (kind == ReplyKind::Status) {
+    s.position = in[4];
+    s.state = static_cast<MotorState>(in[5]);
+    s.flags = in[6];
+    s.flap = in[7];
+    s.targetFlap = in[8];
+    s.stalls = in[9];
+    s.badFrames = in[10];
+    s.uptimeMinutes = getU16(in + 11);
+  } else {
+    s.buildId = getU32(in + 4);
+    s.zeroOffset = getU16(in + 8);
+    s.stepsPerRev = getU16(in + 10);
+    s.rpm = in[12] & 0x7F;
+    s.driveMode = in[12] & 0x80 ? 1 : 0;
+  }
   return true;
 }
 

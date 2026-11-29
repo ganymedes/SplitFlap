@@ -132,6 +132,7 @@ std::vector<Info> list() {
   for (const sf::BusModule& m : busmaster::table().modules()) {
     Info i;
     i.missing = m.missing();
+    i.hasInfo = m.hasInfo;
     i.address = m.address;
     i.status = m.status;
     bus.push_back(i);

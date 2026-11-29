@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <Wire.h>
+#include <string.h>
 #include <twi.h>
 
 #include "Board.h"
@@ -28,9 +29,14 @@ volatile uint8_t gHead = 0;
 volatile uint8_t gTail = 0;
 volatile uint8_t gDropped = 0;  // didn't fit the queue
 uint8_t gBadFrames = 0;
-uint8_t gStatus[sf::kStatusSize];
+// Both replies, ready for onRequest(); refreshed every kRefreshMs.
+uint8_t gStatus[sf::kReplySize];
+uint8_t gInfo[sf::kReplySize];
+bool gSendInfo = false;  // the info changed: send it on the next read
+uint8_t gReads = 0;
 uint32_t gLastRefresh = 0;
 constexpr uint32_t kRefreshMs = 20;
+constexpr uint8_t kInfoEvery = 4;  // every 4th read gets the info reply
 
 void onReceive(size_t n) {
   const uint8_t next = (gHead + 1) % kQueueSize;
@@ -45,10 +51,21 @@ void onReceive(size_t n) {
   gHead = next;
 }
 
-void onRequest() { Wire.write(gStatus, sf::kStatusSize); }
+void onRequest() {
+  const bool info = gSendInfo || ++gReads % kInfoEvery == 0;
+  gSendInfo = false;
+  Wire.write(info ? gInfo : gStatus, sf::kReplySize);
+}
 
 void refreshStatus() {
-  sf::encodeStatus(module::status(), gStatus, sizeof(gStatus));
+  const sf::ModuleStatus st = module::status();
+  sf::encodeStatus(st, gStatus, sizeof(gStatus));
+  uint8_t info[sf::kReplySize];
+  sf::encodeInfo(st, info, sizeof(info));
+  if (memcmp(info, gInfo, sizeof(info)) != 0) {
+    memcpy(gInfo, info, sizeof(info));
+    gSendInfo = true;
+  }
   gLastRefresh = millis();
 }
 

@@ -17,7 +17,9 @@ namespace sf {
 constexpr uint8_t kMissingAfterFailures = 3;
 
 struct BusModule {
-  ModuleStatus status;     // its last reply
+  ModuleStatus status;     // from its last status and info replies
+  bool hasStatus = false;  // a status reply came
+  bool hasInfo = false;    // an info reply came
   uint8_t address = 0;     // where it answered last
   uint32_t lastSeenMs = 0;
   uint8_t failures = 0;    // polls without an answer since then
@@ -27,9 +29,10 @@ struct BusModule {
 
 class ModuleTable {
  public:
-  // A module answered at `address`: adds it, or updates the entry with its
-  // chip ID. Another module listed at that address isn't there any more.
-  void answered(uint8_t address, const ModuleStatus& status, uint32_t nowMs);
+  // A module answered at `address` with a reply of this kind (decoded into
+  // `reply`): adds it, or updates the entry with its chip ID with the fields
+  // of that reply. Another module listed at that address isn't there any more.
+  void answered(uint8_t address, ReplyKind kind, const ModuleStatus& reply, uint32_t nowMs);
 
   // No valid answer at `address`.
   void noAnswer(uint8_t address);

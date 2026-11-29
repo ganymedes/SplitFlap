@@ -31,7 +31,7 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 - **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
 
-**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: one module, and the master on its own. The bus between the master and other modules still needs its first test with 2–3 modules.
+**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: one module with its motor, and the bus on the bench between the master and a second D1 Mini without motor (finding it, status and info replies, order wizard, sending the flaps). Still to test: modules with motors, and a whole row with the 4.7 kΩ pullups.
 
 **Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
@@ -78,6 +78,7 @@ On the master, `help` also lists these:
 | `order` | Open the order wizard: every module shows a letter (see [Setting up the row](#setting-up-the-row)) |
 | `order <letters>` | Save the order, the letters from left to right (`-` for a place without a module); `order cancel` closes the wizard |
 | `calibrate-all` | Every module looks for its magnet again |
+| `i2c-read <address> [times]` | Read a module's reply and show its bytes (to find bus problems), e.g. `i2c-read 0x09 4` |
 | `module <position\|chip> <action>` | Control one module from the master. Actions: `calibrate`, `zero <steps>`, `speed <rpm>`, `drive wave\|full`, `reboot`. Example: `module 3 zero 120` |
 
 Settings changed with these commands are saved. The rewrite keeps its settings in a new EEPROM format and doesn't read the current firmware's settings.
@@ -132,7 +133,7 @@ The master drives the other modules over the I2C cable. The master board needs t
 
 The order stays saved on the modules. Run the wizard again after you swap or add modules; a module whose letter you leave out loses its position. The wizard closes by itself after 10 minutes.
 
-The master sends the whole line to all modules in one message (general call). It also reads one module's status every 150 ms and sends a module its flap again if it has another one, for example after it restarted. A module that doesn't answer 3 times in a row shows as *doesn't answer*, a place without a module as *no module*. The master finds a new module by itself within about 20 seconds; *Find modules* (or `scan`) looks at once. If two modules with a position share an address (e.g. one from the other display), *Find modules* makes both forget their position; run the wizard again.
+The master sends the whole line to all modules in one message (general call; up to 17 modules per message). It also reads one module's status every 150 ms and sends a module its flap again if it has another one, for example after it restarted. A module that doesn't answer 3 times in a row shows as *doesn't answer*, a place without a module as *no module*. The master finds a new module by itself within about 20 seconds; *Find modules* (or `scan`) looks at once. If two modules with a position share an address (e.g. one from the other display), *Find modules* makes both forget their position; run the wizard again.
 
 ### REST API
 The master's API takes and returns JSON. There's no login (meant for a home network), and any web page may call it (CORS). Errors come back as HTTP 400, 404 or 502 with `{"error": "..."}`.
@@ -147,7 +148,7 @@ The master's API takes and returns JSON. There's no login (meant for a home netw
 | POST | `/api/preview` | Like `/api/display` (add `?kind=clock` for a clock), but only returns the `pages` |
 | GET | `/api/settings` | The settings |
 | PATCH or POST | `/api/settings` | Change settings: `name`, `width`, `flapSet` (`umlauts` or `symbols`), `pageSeconds`, `timezone`, `ntpServer` |
-| GET | `/api/modules` | The master and the modules on the bus: `position`, `address`, `state`, `flap`, `zeroOffset`, `rpm`, `drive`, `stalls`, `build`, `sameFirmware`, `missing` (doesn't answer) |
+| GET | `/api/modules` | The master and the modules on the bus: `position`, `address`, `state`, `flap`, `stalls`, `uptimeMinutes`, `missing` (doesn't answer), and `zeroOffset`, `stepsPerRev`, `rpm`, `drive`, `build`, `sameFirmware` (`null` until the master has read them) |
 | POST | `/api/modules/scan` | Look for modules now: `found`, `moved`, `unresolved` (addresses that still give mixed replies), `modules` |
 | PATCH | `/api/modules/{id}` | Change one module: `zeroOffset` (0–4095 steps), `rpm` (1–30), `drive` (`wave` or `full`) |
 | POST | `/api/modules/{id}/calibrate` | Calibrate one module |

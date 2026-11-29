@@ -42,4 +42,8 @@ ScanReport scan(sf::Out& log);
 
 const sf::ModuleTable& table();
 
+// For finding bus problems: reads `len` bytes from `address` as a status read
+// does. Returns the bytes read (0: nobody answered).
+size_t readRaw(uint8_t address, uint8_t* buf, size_t len);
+
 }  // namespace busmaster
