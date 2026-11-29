@@ -21,11 +21,11 @@ bool isWord(const char* a, const char* b) { return strcmp(a, b) == 0; }
 
 }  // namespace
 
-void printModuleStatus(sf::Out& out) {
+void printModuleStatus(sf::Out& out, bool withBuild) {
   const sf::ModuleConfig& cfg = config::current();
   const motor::Status m = motor::status();
 
-  out.printf("SplitFlap firmware rewrite, build %08X (%s, %s)\n", build::id, build::git, build::time);
+  if (withBuild) out.printf("SplitFlap firmware rewrite, build %08X (%s, %s)\n", build::id, build::git, build::time);
   out.printf("Chip ID %06X, role %s, ", ESP.getChipId(), cfg.role == sf::Role::Master ? "master" : "module");
   if (cfg.position == sf::kNoPosition) {
     out.print("no position, ");

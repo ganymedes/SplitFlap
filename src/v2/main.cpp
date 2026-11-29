@@ -62,7 +62,7 @@ void setup() {
   gConsole.setMaster(module::isMaster());
 
   gSerial.println();
-  printModuleStatus(gSerial);
+  printModuleStatus(gSerial, false);  // the build line is already printed
 
   if (module::isMaster()) {
     if (presses >= kPressesForWifiReset) {

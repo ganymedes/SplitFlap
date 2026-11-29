@@ -89,6 +89,8 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 2. Without saved WiFi, the master opens its own WiFi network, **SplitFlap-XXXX** (the last 4 hex digits of its chip ID), and shows `WIFI SETUP`. Join it with a phone. A setup page opens (if not, go to http://192.168.4.1). Pick your WiFi, enter the password and save. The master connects, and the setup network closes.
 3. Open **http://splitflap-xxxxxx.local/**, with the chip ID that `status` shows (e.g. `splitflap-4d2c53.local`), or the IP address that `net` shows. Once you give the display a name under *Settings* (e.g. `kitchen`), it is **http://splitflap-kitchen.local/**. Give each display its own name.
 
+`.local` names only work inside one network. If the display is on another network than your computer or phone (for example a separate IoT WiFi), use its IP address instead. To keep that address from changing, give the display a fixed IP address in your router.
+
 If the WiFi is gone for 5 minutes, the master opens the setup network again; it closes as soon as the WiFi is back.
 
 The web page shows what's on the display now, and lets you:

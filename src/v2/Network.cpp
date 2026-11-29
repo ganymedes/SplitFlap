@@ -24,9 +24,8 @@ void startMdns(sf::Out& log) {
   gMdnsStarted = MDNS.begin(gHostname.c_str());
   if (gMdnsStarted) {
     MDNS.addService("http", "tcp", 80);
-    log.printf("Network: http://%s.local/\n", gHostname.c_str());
   } else {
-    log.println("Network: mDNS didn't start");
+    log.println("Network: mDNS didn't start, so the .local name won't work");
   }
 }
 
@@ -49,9 +48,8 @@ void begin(const std::string& hostname, sf::Out& log) {
   gWifiManager.setAPCallback([](WiFiManager*) {});
 
   log.println("Network: connecting to the WiFi...");
-  if (gWifiManager.autoConnect(gPortalName.c_str())) {
-    log.printf("Network: connected to %s, IP %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
-  } else {
+  // update() reports a successful connection
+  if (!gWifiManager.autoConnect(gPortalName.c_str())) {
     log.printf("Network: no WiFi. Join the network \"%s\" with a phone to set it up.\n", gPortalName.c_str());
   }
 }
