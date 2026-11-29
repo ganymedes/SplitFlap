@@ -170,6 +170,20 @@ static void test_millis_wrap() {
   TEST_ASSERT_EQUAL_STRING("    B     ", show(d.line()).c_str());
 }
 
+static void test_ip_address_text() {
+  TEST_ASSERT_EQUAL_STRING("10.0.0.5", sf::ipAddressText("10.0.0.5", 10).c_str());
+  TEST_ASSERT_EQUAL_STRING("172.16.|11.226", sf::ipAddressText("172.16.11.226", 10).c_str());
+  TEST_ASSERT_EQUAL_STRING("255.255.|255.255", sf::ipAddressText("255.255.255.255", 8).c_str());
+  TEST_ASSERT_EQUAL_STRING("192.|168.|1.|20", sf::ipAddressText("192.168.1.20", 4).c_str());
+
+  // Each part fits on one page, centered
+  std::vector<sf::Line> pages = DisplayEngine::render(text(sf::ipAddressText("172.16.11.226", 10).c_str()),
+                                                      10, sf::FlapSetVariant::Umlauts, nullptr);
+  TEST_ASSERT_EQUAL_size_t(2, pages.size());
+  TEST_ASSERT_EQUAL_STRING(" 172.16.  ", show(pages[0]).c_str());
+  TEST_ASSERT_EQUAL_STRING("  11.226  ", show(pages[1]).c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_first_update_shows_the_content);
@@ -184,5 +198,6 @@ int main() {
   RUN_TEST(test_width_and_flap_set_changes);
   RUN_TEST(test_render_for_previews);
   RUN_TEST(test_millis_wrap);
+  RUN_TEST(test_ip_address_text);
   return UNITY_END();
 }

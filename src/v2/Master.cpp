@@ -17,6 +17,7 @@ sf::DisplaySettings gSettings;
 sf::DisplayEngine gEngine;
 bool gWebRunning = false;
 bool gPortalShown = false;
+std::string gShownIp;  // the IP address last shown on the flaps
 
 void applyDisplaySettings() {
   gEngine.setWidth(gSettings.width);
@@ -34,6 +35,17 @@ std::vector<uint8_t> setupLine() {
   sf::Content c;
   c.text = "WIFI SETUP";
   return sf::DisplayEngine::render(c, gSettings.width, gSettings.flapSet, nullptr)[0];
+}
+
+// Shows the IP address for a while (every page twice), so the web page can be
+// found without USB, then goes back to what was shown.
+void showIpAddress(const std::string& ip, sf::Out& log) {
+  sf::Content c;
+  c.text = sf::ipAddressText(ip, gSettings.width);
+  const size_t pages = sf::DisplayEngine::render(c, gSettings.width, gSettings.flapSet, nullptr).size();
+  const uint32_t seconds = static_cast<uint32_t>(pages) * gSettings.pageSeconds * 2u;
+  gEngine.showFor(c, seconds, millis());
+  log.printf("Display: showing the IP address for %u s\n", static_cast<unsigned>(seconds));
 }
 
 // Recomputes what to show and sends it if it changed.
@@ -77,6 +89,15 @@ void update(sf::Out& log) {
     gWebRunning = false;
   }
   if (gWebRunning) web::update();
+
+  // After the start, and whenever the WiFi comes back with another address
+  if (!portal && network::connected()) {
+    const std::string ip = network::ip();
+    if (ip != gShownIp) {
+      gShownIp = ip;
+      showIpAddress(ip, log);
+    }
+  }
 
   refreshDisplay();
 }

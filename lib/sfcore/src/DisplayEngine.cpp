@@ -8,6 +8,20 @@ bool operator==(const Content& a, const Content& b) {
   return a.kind == b.kind && a.text == b.text && a.align == b.align;
 }
 
+std::string ipAddressText(const std::string& ip, uint8_t width) {
+  if (ip.size() <= width) return ip;
+  const bool numberPerPage = width < 8;  // "255.255." needs 8 flaps
+  std::string out;
+  int dots = 0;
+  for (size_t i = 0; i < ip.size(); i++) {
+    out += ip[i];
+    if (ip[i] != '.' || i + 1 == ip.size()) continue;
+    dots++;
+    if (numberPerPage || dots == 2) out += '|';
+  }
+  return out;
+}
+
 void DisplayEngine::setWidth(uint8_t width) {
   if (width == 0) width = 1;
   if (width != width_) {

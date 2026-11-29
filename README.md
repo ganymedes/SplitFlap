@@ -87,7 +87,8 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 ### The master: WiFi and web page
 1. Make one board the master: type `role master` in its serial console, or press its reset button 6 times.
 2. Without saved WiFi, the master opens its own WiFi network, **SplitFlap-XXXX** (the last 4 hex digits of its chip ID), and shows `WIFI SETUP`. Join it with a phone. A setup page opens (if not, go to http://192.168.4.1). Pick your WiFi, enter the password and save. The master connects, and the setup network closes.
-3. Open **http://splitflap-xxxxxx.local/**, with the chip ID that `status` shows (e.g. `splitflap-4d2c53.local`), or the IP address that `net` shows. Once you give the display a name under *Settings* (e.g. `kitchen`), it is **http://splitflap-kitchen.local/**. Give each display its own name.
+3. Once connected, the master shows its IP address on the flaps, every page twice (on 10 modules `172.16.` and `11.226`, 6 seconds each), then what it showed before. It does this after every start, and when the WiFi comes back with another address.
+4. Open **http://splitflap-xxxxxx.local/**, with the chip ID that `status` shows (e.g. `splitflap-4d2c53.local`), or the IP address from the flaps (or from `net`). Once you give the display a name under *Settings* (e.g. `kitchen`), it is **http://splitflap-kitchen.local/**. Give each display its own name.
 
 `.local` names only work inside one network. If the display is on another network than your computer or phone (for example a separate IoT WiFi), use its IP address instead. To keep that address from changing, give the display a fixed IP address in your router.
 

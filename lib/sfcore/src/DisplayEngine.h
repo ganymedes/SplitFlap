@@ -27,6 +27,12 @@ bool operator==(const Content& a, const Content& b);
 // Shown by a clock until the time is known.
 constexpr const char* kNoTimeText = "NO TIME";
 
+// A text that shows an IP address ("172.16.11.226") on a display `width`
+// flaps wide: as it is if it fits, else in two pages after the second number
+// ("172.16.|11.226"), or one number per page if the display has fewer than
+// 8 flaps ("172.|16.|11.|226").
+std::string ipAddressText(const std::string& ip, uint8_t width);
+
 class DisplayEngine {
  public:
   void setWidth(uint8_t width);
