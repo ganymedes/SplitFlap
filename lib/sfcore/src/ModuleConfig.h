@@ -16,6 +16,12 @@ namespace sf {
 
 enum class Role : uint8_t { Module = 0, Master = 1 };
 
+// How the motor coils are driven.
+enum class DriveMode : uint8_t {
+  Wave = 0,  // one coil at a time: less current
+  Full = 1,  // two coils at a time: more torque, about twice the current
+};
+
 constexpr uint8_t kNoPosition = 0xFF;  // the order hasn't been set
 constexpr uint8_t kNoAddress = 0;      // no I2C address picked yet
 constexpr uint8_t kI2cAddressMin = 0x08;
@@ -31,6 +37,7 @@ struct ModuleConfig {
   uint8_t address = kNoAddress;    // I2C address
   uint16_t zeroOffset = 0;         // motor steps from the magnet to flap 0
   uint8_t rpm = kDefaultRpm;
+  DriveMode driveMode = DriveMode::Wave;
 };
 
 bool operator==(const ModuleConfig& a, const ModuleConfig& b);

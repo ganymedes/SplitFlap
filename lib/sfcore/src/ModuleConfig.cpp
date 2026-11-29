@@ -17,7 +17,8 @@ constexpr size_t kPosition = 1;
 constexpr size_t kAddress = 2;
 constexpr size_t kZeroOffset = 3;  // 2 bytes
 constexpr size_t kRpm = 5;
-constexpr size_t kPayloadSize = 6;
+constexpr size_t kDriveMode = 6;
+constexpr size_t kPayloadSize = 7;
 
 static_assert(kHeaderSize + kPayloadSize + kCrcSize <= kConfigStorageSize,
               "config doesn't fit its EEPROM space");
@@ -35,7 +36,7 @@ uint32_t getU32(const uint8_t* p) {
 
 bool operator==(const ModuleConfig& a, const ModuleConfig& b) {
   return a.role == b.role && a.position == b.position && a.address == b.address &&
-         a.zeroOffset == b.zeroOffset && a.rpm == b.rpm;
+         a.zeroOffset == b.zeroOffset && a.rpm == b.rpm && a.driveMode == b.driveMode;
 }
 
 const char* configStatusName(ConfigStatus status) {
@@ -64,6 +65,7 @@ size_t encodeConfig(const ModuleConfig& config, uint8_t* buf, size_t size) {
   p[kZeroOffset] = static_cast<uint8_t>(config.zeroOffset);
   p[kZeroOffset + 1] = static_cast<uint8_t>(config.zeroOffset >> 8);
   p[kRpm] = config.rpm;
+  p[kDriveMode] = static_cast<uint8_t>(config.driveMode);
 
   putU32(buf + kHeaderSize + kPayloadSize, crc32(buf, kHeaderSize + kPayloadSize));
   return total;
@@ -92,6 +94,7 @@ ConfigStatus decodeConfig(const uint8_t* buf, size_t size, ModuleConfig& config)
   if (len > kAddress) config.address = p[kAddress];
   if (len > kZeroOffset + 1) config.zeroOffset = static_cast<uint16_t>(p[kZeroOffset] | p[kZeroOffset + 1] << 8);
   if (len > kRpm) config.rpm = p[kRpm];
+  if (len > kDriveMode) config.driveMode = static_cast<DriveMode>(p[kDriveMode]);
 
   sanitizeConfig(config);
   return ConfigStatus::Ok;
@@ -120,6 +123,10 @@ bool sanitizeConfig(ModuleConfig& config) {
   }
   if (config.rpm < 1 || config.rpm > kMaxRpm) {
     config.rpm = defaults.rpm;
+    changed = true;
+  }
+  if (config.driveMode != DriveMode::Wave && config.driveMode != DriveMode::Full) {
+    config.driveMode = defaults.driveMode;
     changed = true;
   }
   return changed;
