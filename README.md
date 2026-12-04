@@ -31,7 +31,7 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 - **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
 
-**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module, both with motor and flaps, on the bench with short wires and no pullups (finding the module, status and info replies, zero offsets, order wizard, sending the flaps). Still to test: a whole row with the 4.7 kΩ pullups.
+**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). Still to test: a whole row of 10 modules.
 
 **Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
@@ -55,7 +55,7 @@ Each turn between two magnet passes is measured, and the module uses the measure
 | `jog <steps>` | Turn a few steps forward |
 | `zero [<steps> \| here]` | Show or set the zero offset (steps from the magnet to the blank flap); `here`: the flap shown now is the blank one |
 | `speed <1-30>` | Motor speed in rpm (default 15) |
-| `drive wave\|full` | One coil at a time (default) or two: more torque, about twice the motor current |
+| `drive wave\|full` | One coil at a time (default) or two: more torque, about twice the motor current. Our modules need `full`: with `wave`, some drums stopped in the middle of a turn |
 | `address <8-119>` | I2C address (a new module picks a random one in 64-119) |
 | `position <0-111\|none>` | Place in the row, 0 = leftmost |
 | `role module\|master` | Make the board a module or the master; restarts |
@@ -231,6 +231,7 @@ Chain the modules: the 12 V supply goes into 12VIN of module 1, each module's 12
 The PCB has no voltage regulator. The 12 V only reaches the motor and the ULN2003. The D1 Mini and the hall sensor run on a separate 5 V line, and every module gets it through the I2C cables.
 
 - **One 12 V → 5 V step-down converter per display.** Use one with a fixed 5 V output, rated 2.5 A or more. Our estimate, not measured: about 80 mA per D1 Mini, with short WiFi peaks above that, so about 1 A for 10 modules. Our pick is the Waveshare DC5-36-TO-DC3V3-5 (SKU 29035; 6–36 V in, 5 V up to 4 A out, set to 5 V from the factory). It sits next to module 1: its input is wired straight to the DC socket, together with the lead to module 1's 12VIN, and its output goes into module 1's free I2C-A (+ to 5V, − to GND). Step 7 of the [soldering guide](guides/soldering.pdf) shows how to make the leads, wire the DC socket and test everything.
+- **The 12 V supply** feeds the motors. Our estimate from the datasheet, not measured: a 12 V 28BYJ-48 coil has about 130 Ω, so about 90 mA per coil. With `drive full` (two coils, see [Firmware rewrite](#firmware-rewrite-work-in-progress)) that's about 0.2 A per turning motor, about 2 A when all 10 modules turn at once, plus the converter's share for the 5 V line. With `wave`, half the motor current.
 - **Never put 12 V on the 5 V line.** The D1 Mini's 5V pin can't take it.
 - **Unplug the converter's output from I2C-A before you plug USB into any D1 Mini.** With the converter on the 5 V line, USB doesn't work. Our test on 2026-11-29 (one module, D1 Mini V4 with USB-C, Waveshare converter in I2C-A, a Mac):
   - USB first, then the 12 V: the D1 Mini dropped off USB.

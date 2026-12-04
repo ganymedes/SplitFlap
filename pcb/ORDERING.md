@@ -144,7 +144,7 @@ Order these separately. The README's *Wiring* section shows where they connect.
 - 28BYJ-48 **12 V** motor
 - KY-003 hall sensor
 - Neodymium disc magnet, 2 mm diameter × 1 mm thick, one per module. It sits in a 2.1 mm wide, 1 mm deep hole in the drum (FlapDrumInner / MiniRotor). David Königsmann's guide names this size but no grade. Before gluing it in, find the pole that switches the hall sensor's LED on and face that pole to the sensor.
-- 12 V power supply, 12 V → 5 V step-down converter (one per display; our pick: Waveshare DC5-36-TO-DC3V3-5, which comes set to 5 V), DC socket, and optionally a power switch. Without a switch, you turn the display on and off by plugging the supply in and out.
+- 12 V power supply (our estimate, not measured: 3 A or more for 10 modules with the motors on full drive, see the README's [Power](../README.md#power) section), 12 V → 5 V step-down converter (one per display; our pick: Waveshare DC5-36-TO-DC3V3-5, which comes set to 5 V), DC socket, and optionally a power switch. Without a switch, you turn the display on and off by plugging the supply in and out.
 - JST-XH cable housings and crimp contacts
 
 LCSC sells the cable housings: XHP-2, XHP-3, XHP-4, and SXH-001T-P0.6 contacts.
