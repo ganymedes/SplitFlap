@@ -31,7 +31,7 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 - **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
 
-**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: one module with its motor, and the bus on the bench between the master and a second D1 Mini without motor (finding it, status and info replies, order wizard, sending the flaps). Still to test: modules with motors, and a whole row with the 4.7 kΩ pullups.
+**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module, both with motor and flaps, on the bench with short wires and no pullups (finding the module, status and info replies, zero offsets, order wizard, sending the flaps). Still to test: a whole row with the 4.7 kΩ pullups.
 
 **Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
@@ -91,12 +91,16 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 
 On a display, click *Clear* on the web page first, so the master wants the blank flap on every module too: the master sends a module its flap again if it has another one (`jog` and `zero here` it leaves alone). Or set the offset from the master: type it into the module's *Zero* field on the web page, or `module <position> zero <steps>`. The module turns to its flap again. One flap is about 45 steps (2038 steps / 45 flaps).
 
+On our first two modules the offset came out at about 91 steps (2 flaps): with offset 0, `A` showed `!` and `B` the blank flap. Other modules with the magnet in the same place on the rotor probably need about the same.
+
 **Status LED:** the D1 Mini's blue LED is an error light, on every board:
 - **off:** everything works
 - **blinks fast** (4 times a second): the motor stalled, so the magnet didn't come. Check the motor and the hall sensor, then type `calibrate` (or click *Calibrate* on the web page). While it looks for the magnet, the LED is off.
 - **blinks slowly** (1 second on, 1 second off), master only: no WiFi. It is connecting, or the setup network is open.
 
 A stalled motor comes first. At power-on the LED flickers briefly; that's the ESP8266 starting.
+
+The LED is on D4 (GPIO2), which must not be low while a board starts, or the board doesn't start its firmware (it restarts over and over, and the boot log at 74880 baud shows `boot mode:(2,…)`). The module PCB doesn't connect D4 between modules. When you wire boards on the bench, connect only D1, D2, G and 5V between them: with a wire on D4, a module whose LED blinks keeps the master from starting.
 
 **Reset button:** pressing it 6 times in a row makes the board the master. On the master, 3 or more presses in a row make it forget the WiFi (so 6 presses do that too).
 
@@ -128,8 +132,9 @@ The master drives the other modules over the I2C cable. The master board needs t
 
 1. Flash every board with this firmware (each starts as a module) and make one of them the master.
 2. Connect them and switch on. About 2 seconds after the start, the master looks for the modules. A new module picks a random address; if two pick the same one, their replies mix, and the master moves them apart.
-3. On the web page, click **Set order** (or type `order` on the master). Every module shows a letter, the master `A`.
-4. Type the letters as you see them from left to right, e.g. `CABD`, and click **Save order** (or `order CABD`). Type `-` for a place without a module, or whose flap doesn't move. Each module saves its position and the address for it (0x08 + position). The display's width becomes the number of places typed.
+3. Set every module's zero offset (see *Setting the zero offset* above). Otherwise a module shows another character than its letter in the next step.
+4. On the web page, click **Set order** (or type `order` on the master). Every module shows a letter, the master `A`.
+5. Type the letters as you see them from left to right, e.g. `CABD`, and click **Save order** (or `order CABD`). Type `-` for a place without a module, or whose flap doesn't move. Each module saves its position and the address for it (0x08 + position). The display's width becomes the number of places typed.
 
 The order stays saved on the modules. Run the wizard again after you swap or add modules; a module whose letter you leave out loses its position. The wizard closes by itself after 10 minutes.
 
