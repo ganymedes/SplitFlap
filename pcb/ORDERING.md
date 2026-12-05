@@ -158,4 +158,4 @@ To fix a same-side cable, re-pin one end:
 3. Bend the tab out again a little, push the wire into its new slot until it clicks, and tug to check that it holds.
 4. On a 2-pin cable, swap the two wires. On a 4-pin cable, reverse the order (1↔4, 2↔3).
 
-The 3-pin hall cables don't need this: their sensor end goes onto the KY-003's bare pins and can be turned either way round. Plug it so that the wire from pin 1 (GND) of the HALL socket reaches **−** on the sensor.
+The 3-pin hall cables don't need this: their sensor end goes onto the KY-003's bare pins and can be turned either way round. Plug it so that the wire from pin 1 (GND) of the HALL socket reaches **−** on the sensor. The wire colours don't matter, only that pin. Turned the wrong way round, **+** (the middle pin) still gets 5 V, but **−** and **S** swap. On our modules a sensor plugged that way still found the magnet. Our explanation, not measured: the sensor chip then reaches ground through a diode inside it, and the signal at D0 changes by much less than normal. So it works with little margin: check every sensor and turn the wrong ones round.
