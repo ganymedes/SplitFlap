@@ -37,7 +37,7 @@ struct ModuleConfig {
   uint8_t address = kNoAddress;    // I2C address
   uint16_t zeroOffset = 0;         // motor steps from the magnet to flap 0
   uint8_t rpm = kDefaultRpm;
-  DriveMode driveMode = DriveMode::Wave;
+  DriveMode driveMode = DriveMode::Full;
 };
 
 bool operator==(const ModuleConfig& a, const ModuleConfig& b);

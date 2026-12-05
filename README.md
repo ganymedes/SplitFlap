@@ -55,7 +55,7 @@ Each turn between two magnet passes is measured, and the module uses the measure
 | `jog <steps>` | Turn a few steps forward |
 | `zero [<steps> \| here]` | Show or set the zero offset (steps from the magnet to the blank flap); `here`: the flap shown now is the blank one |
 | `speed <1-30>` | Motor speed in rpm (default 15) |
-| `drive wave\|full` | One coil at a time (default) or two: more torque, about twice the motor current. Our modules need `full`: with `wave`, some drums stopped in the middle of a turn |
+| `drive wave\|full` | One coil at a time or two (default): more torque, about twice the motor current. Our modules need `full`: with `wave`, some drums stopped in the middle of a turn |
 | `address <8-119>` | I2C address (a new module picks a random one in 64-119) |
 | `position <0-111\|none>` | Place in the row, 0 = leftmost |
 | `role module\|master` | Make the board a module or the master; restarts |

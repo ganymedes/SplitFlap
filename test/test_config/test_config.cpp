@@ -31,7 +31,7 @@ static ModuleConfig sample() {
   c.address = 0x13;
   c.zeroOffset = 1234;
   c.rpm = 20;
-  c.driveMode = sf::DriveMode::Full;
+  c.driveMode = sf::DriveMode::Wave;  // the default is Full
   return c;
 }
 
@@ -51,7 +51,7 @@ static void test_defaults() {
   TEST_ASSERT_EQUAL_UINT8(sf::kNoAddress, c.address);
   TEST_ASSERT_EQUAL_UINT16(0, c.zeroOffset);
   TEST_ASSERT_EQUAL_UINT8(15, c.rpm);
-  TEST_ASSERT_EQUAL(sf::DriveMode::Wave, c.driveMode);
+  TEST_ASSERT_EQUAL(sf::DriveMode::Full, c.driveMode);
 }
 
 static void test_round_trip() {
@@ -108,7 +108,7 @@ static void test_other_format_version() {
 }
 
 static void test_longer_payload_from_a_newer_firmware() {
-  std::vector<uint8_t> b = rawConfig(1, {1, 3, 0x13, 0xD2, 0x04, 20, 1, 0xAA, 0xBB});
+  std::vector<uint8_t> b = rawConfig(1, {1, 3, 0x13, 0xD2, 0x04, 20, 0, 0xAA, 0xBB});
   ModuleConfig c;
   TEST_ASSERT_EQUAL(ConfigStatus::Ok, sf::decodeConfig(b.data(), b.size(), c));
   TEST_ASSERT_TRUE(c == sample());
@@ -120,7 +120,7 @@ static void test_shorter_payload_from_an_older_firmware() {
   ModuleConfig c6;
   TEST_ASSERT_EQUAL(ConfigStatus::Ok, sf::decodeConfig(b6.data(), b6.size(), c6));
   TEST_ASSERT_EQUAL_UINT8(20, c6.rpm);
-  TEST_ASSERT_EQUAL(sf::DriveMode::Wave, c6.driveMode);
+  TEST_ASSERT_EQUAL(sf::DriveMode::Full, c6.driveMode);
 
   std::vector<uint8_t> b = rawConfig(1, {1, 3, 0x13});
   ModuleConfig c;
@@ -130,7 +130,7 @@ static void test_shorter_payload_from_an_older_firmware() {
   TEST_ASSERT_EQUAL_UINT8(0x13, c.address);
   TEST_ASSERT_EQUAL_UINT16(0, c.zeroOffset);  // defaults for the rest
   TEST_ASSERT_EQUAL_UINT8(15, c.rpm);
-  TEST_ASSERT_EQUAL(sf::DriveMode::Wave, c.driveMode);
+  TEST_ASSERT_EQUAL(sf::DriveMode::Full, c.driveMode);
 }
 
 static void test_payload_length_past_the_buffer() {
@@ -163,7 +163,7 @@ static void test_sanitize() {
 
   c.driveMode = static_cast<sf::DriveMode>(2);
   TEST_ASSERT_TRUE(sf::sanitizeConfig(c));
-  TEST_ASSERT_EQUAL(sf::DriveMode::Wave, c.driveMode);
+  TEST_ASSERT_EQUAL(sf::DriveMode::Full, c.driveMode);
 
   c.address = sf::kI2cAddressMax;
   c.position = sf::kMaxPosition;
