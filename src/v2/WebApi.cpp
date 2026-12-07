@@ -139,14 +139,9 @@ void addModules(JsonArray a) {
   }
 }
 
-// The running test, or null.
-void addTest(JsonVariant v) {
+// The running test (see master::flapTest()).
+void addTest(JsonObject o) {
   const sf::FlapTest& t = master::flapTest();
-  if (!t.active()) {
-    v.set(nullptr);
-    return;
-  }
-  JsonObject o = v.to<JsonObject>();
   const sf::FlapSetVariant set = master::settings().flapSet;
   if (t.row() == sf::RowTest::None) {
     o["row"] = nullptr;
@@ -214,7 +209,11 @@ void handleStatus() {
   addDisplay(doc["display"].to<JsonObject>());
   addModules(doc["modules"].to<JsonArray>());
   doc["orderWizard"] = wizard::active();
-  addTest(doc["test"]);
+  if (master::flapTest().active()) {
+    addTest(doc["test"].to<JsonObject>());
+  } else {
+    doc["test"] = nullptr;
+  }
   doc["logCount"] = events::entries().total();
   sendJson(200, doc);
 }
