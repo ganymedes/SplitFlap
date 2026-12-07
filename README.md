@@ -91,7 +91,7 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 
 On a display, click *Clear* on the web page first, so the master wants the blank flap on every module too: the master sends a module its flap again if it has another one (`jog` and `zero here` it leaves alone). Or set the offset from the master: type it into the module's *Zero* field on the web page, or `module <position> zero <steps>`. The module turns to its flap again. One flap is about 45 steps (2038 steps / 45 flaps).
 
-On our first two modules the offset came out at about 91 steps (2 flaps): with offset 0, `A` showed `!` and `B` the blank flap. In our row of 10, nine modules work with 91; one needed 46 (1 flap), because with 91 it showed `3` instead of `2`. If a module shows the next character, lower its offset by one flap (about 45 steps); if it shows the character before, raise it.
+On our first two modules the offset came out at about 91 steps (2 flaps): with offset 0, `A` showed `!` and `B` the blank flap. In our row of 10, nine modules work with 91; one needed 68 (1½ flaps): with 91 it showed `3` instead of `2`, with 46 `!` instead of the blank flap. If a module shows the next character, lower its offset; if it shows the character before, raise it. Try half a flap (about 23 steps) first, and check the blank flap and a few characters after each change: a whole flap (about 45 steps) can fix one character and put another one off.
 
 **Status LED:** the D1 Mini's blue LED is an error light, on every board:
 - **off:** everything works
