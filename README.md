@@ -32,7 +32,7 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
 - **Debugging on the web page:** each module's state, hall sensor and bus counters, *Identify*, test flaps for one module or the whole row, the zero offset in half flaps, jog, and a log of the master's messages.
 
-**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps, then the whole row of 10 (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). Still to test: the web page's debugging tools (added 2026-12-07).
+**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps, then the whole row of 10 (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). The web page's debugging tools (added 2026-12-07) are tested on that row: the new columns, *Identify*, a test flap and *End test*, jog, *Zero here* and the live magnet reading, and the log. Still to test: *Test the row*.
 
 **Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
