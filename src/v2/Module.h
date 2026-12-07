@@ -22,6 +22,10 @@ bool isMaster();
 
 bool showFlap(uint8_t flap);
 void calibrate();
+bool jog(uint16_t steps);  // 1-2000 steps forward, only while standing still after homing
+// The flap shown now becomes the blank one: saves the new zero offset and
+// returns it; -1 if not standing still after homing.
+int32_t zeroHere();
 bool setZeroOffset(uint16_t steps);
 bool setSpeed(uint8_t rpm);
 bool setDriveMode(sf::DriveMode mode);

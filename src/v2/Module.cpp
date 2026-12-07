@@ -6,6 +6,7 @@
 #include "ConfigStore.h"
 #include "ModuleBus.h"
 #include "Motor.h"
+#include "Settings.h"
 
 namespace module {
 
@@ -58,6 +59,16 @@ bool isMaster() { return config::current().role == sf::Role::Master; }
 bool showFlap(uint8_t flap) { return motor::showFlap(flap); }
 
 void calibrate() { motor::calibrate(); }
+
+bool jog(uint16_t steps) { return steps <= sf::kMaxJogSteps && motor::jog(steps); }
+
+int32_t zeroHere() {
+  const int32_t offset = motor::zeroHere();
+  if (offset < 0) return -1;
+  config::current().zeroOffset = static_cast<uint16_t>(offset);
+  config::save();
+  return offset;
+}
 
 bool setZeroOffset(uint16_t steps) {
   if (steps > sf::kMaxZeroOffset) return false;
@@ -129,7 +140,8 @@ sf::ModuleStatus status() {
   st.stepsPerRev = m.stepsPerRev;
   st.rpm = cfg.rpm;
   st.driveMode = static_cast<uint8_t>(cfg.driveMode);
-  st.flags = (m.homed ? sf::kFlagHomed : 0) | (m.hallActive ? sf::kFlagHallActive : 0) |
+  // The sensor now: the motor only reads it while it turns
+  st.flags = (m.homed ? sf::kFlagHomed : 0) | (motor::hallNow() ? sf::kFlagHallActive : 0) |
              (cfg.role == sf::Role::Master ? sf::kFlagMaster : 0);
   const uint32_t minutes = millis() / 60000;
   st.uptimeMinutes = static_cast<uint16_t>(minutes > 0xFFFF ? 0xFFFF : minutes);

@@ -17,11 +17,15 @@ namespace busmaster {
 
 void begin();
 
+// The flap a module should show, from its status; sf::kUnknownFlap: leave it alone.
+using WantedFlap = uint8_t (*)(const sf::ModuleStatus& status);
+
 // Call from loop(). Every 150 ms it reads the status of the next known module,
-// looks for a module at one more address, and sends a module its flap of
-// `line` again if it has another one (a missed message, or it just started).
-// nullptr: leave the flaps alone (the order wizard shows letters).
-void update(const std::vector<uint8_t>* line, sf::Out& log);
+// looks for a module at one more address, and sends a module the flap that
+// `wanted` gives again if it has another one (a missed message, or it just
+// started). nullptr: leave the flaps alone (the order wizard shows letters).
+// Reports on `log` when a module restarted, stalled or rejected messages.
+void update(WantedFlap wanted, sf::Out& log);
 
 // Sends every module its flap of the line in one go (general call).
 void broadcast(const std::vector<uint8_t>& line);

@@ -16,6 +16,12 @@ namespace sf {
 // Polls without an answer after which a module counts as missing.
 constexpr uint8_t kMissingAfterFailures = 3;
 
+// What ModuleTable::answered() noticed in a module's status reply, compared
+// with its last one (bits; none for a module's first status reply).
+constexpr uint8_t kNoticedRestart = 0x01;    // its uptime or a counter went back: it restarted
+constexpr uint8_t kNoticedStall = 0x02;      // more stalls
+constexpr uint8_t kNoticedBadFrames = 0x04;  // more rejected messages
+
 struct BusModule {
   ModuleStatus status;     // from its last status and info replies
   bool hasStatus = false;  // a status reply came
@@ -23,6 +29,8 @@ struct BusModule {
   uint8_t address = 0;     // where it answered last
   uint32_t lastSeenMs = 0;
   uint8_t failures = 0;    // polls without an answer since then
+  uint32_t missedPolls = 0;  // polls without an answer, in all
+  uint16_t restarts = 0;     // restarts noticed (see kNoticedRestart)
 
   bool missing() const { return failures >= kMissingAfterFailures; }
 };
@@ -32,7 +40,9 @@ class ModuleTable {
   // A module answered at `address` with a reply of this kind (decoded into
   // `reply`): adds it, or updates the entry with its chip ID with the fields
   // of that reply. Another module listed at that address isn't there any more.
-  void answered(uint8_t address, ReplyKind kind, const ModuleStatus& reply, uint32_t nowMs);
+  // Returns what it noticed (kNoticed... bits). A restart within the module's
+  // first minute, without stalls or rejected messages, goes unnoticed.
+  uint8_t answered(uint8_t address, ReplyKind kind, const ModuleStatus& reply, uint32_t nowMs);
 
   // No valid answer at `address`.
   void noAnswer(uint8_t address);

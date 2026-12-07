@@ -173,6 +173,68 @@ static void test_module_patch_errors() {
   TEST_ASSERT_EQUAL_UINT16(7, p.zeroOffset);  // unchanged
 }
 
+static void test_module_test_request() {
+  const sf::FlapSetVariant U = sf::FlapSetVariant::Umlauts;
+  sf::ModuleTestRequest r;
+  TEST_ASSERT_EQUAL_STRING("", sf::parseModuleTest("{\"flap\": 12}", U, r).c_str());
+  TEST_ASSERT_EQUAL_UINT8(12, r.flap);
+  TEST_ASSERT_EQUAL_UINT32(0, r.blankSeconds);
+  TEST_ASSERT_EQUAL_UINT32(600, r.seconds);
+
+  TEST_ASSERT_EQUAL_STRING("", sf::parseModuleTest("{\"text\": \"a\", \"blankSeconds\": 6, \"seconds\": 30}", U, r).c_str());
+  TEST_ASSERT_EQUAL_UINT8(1, r.flap);
+  TEST_ASSERT_EQUAL_UINT32(6, r.blankSeconds);
+  TEST_ASSERT_EQUAL_UINT32(30, r.seconds);
+
+  TEST_ASSERT_EQUAL_STRING("", sf::parseModuleTest("{\"text\": \"\xC3\x84\"}", U, r).c_str());  // Ä
+  TEST_ASSERT_EQUAL_UINT8(27, r.flap);
+  TEST_ASSERT_EQUAL_STRING("", sf::parseModuleTest("{\"text\": \" \"}", U, r).c_str());
+  TEST_ASSERT_EQUAL_UINT8(0, r.flap);
+
+  r.flap = 9;
+  TEST_ASSERT_EQUAL_STRING("no flap for \"\xC3\x84\"",
+                           sf::parseModuleTest("{\"text\": \"\xC3\x84\"}", sf::FlapSetVariant::Symbols, r).c_str());
+  TEST_ASSERT_EQUAL_STRING("no flap for \"*\"", sf::parseModuleTest("{\"text\": \"*\"}", U, r).c_str());
+  TEST_ASSERT_EQUAL_STRING("no flap for \"AB\"", sf::parseModuleTest("{\"text\": \"AB\"}", U, r).c_str());
+  TEST_ASSERT_EQUAL_STRING("flap must be 0-44", sf::parseModuleTest("{\"flap\": 45}", U, r).c_str());
+  TEST_ASSERT_EQUAL_STRING("give flap (0-44) or text (one character)", sf::parseModuleTest("{}", U, r).c_str());
+  TEST_ASSERT_EQUAL_STRING("seconds must be 1-600", sf::parseModuleTest("{\"flap\": 1, \"seconds\": 0}", U, r).c_str());
+  TEST_ASSERT_EQUAL_STRING("blankSeconds must be 0-60",
+                           sf::parseModuleTest("{\"flap\": 1, \"blankSeconds\": 61}", U, r).c_str());
+  TEST_ASSERT_EQUAL_UINT8(9, r.flap);  // unchanged
+}
+
+static void test_row_test_request() {
+  const sf::FlapSetVariant U = sf::FlapSetVariant::Umlauts;
+  sf::RowTestRequest r;
+  TEST_ASSERT_EQUAL_STRING("", sf::parseRowTest("{\"pattern\": \"flaps\"}", U, r).c_str());
+  TEST_ASSERT_EQUAL(sf::RowTest::AllFlaps, r.pattern);
+  TEST_ASSERT_EQUAL_UINT32(2, r.seconds);  // per flap
+  TEST_ASSERT_EQUAL_STRING("seconds must be 1-60", sf::parseRowTest("{\"pattern\": \"flaps\", \"seconds\": 61}", U, r).c_str());
+
+  TEST_ASSERT_EQUAL_STRING("", sf::parseRowTest("{\"pattern\": \"same\", \"text\": \"8\"}", U, r).c_str());
+  TEST_ASSERT_EQUAL(sf::RowTest::SameFlap, r.pattern);
+  TEST_ASSERT_EQUAL_UINT8(38, r.flap);
+  TEST_ASSERT_EQUAL_UINT32(600, r.seconds);
+  TEST_ASSERT_EQUAL_STRING("give flap (0-44) or text (one character)",
+                           sf::parseRowTest("{\"pattern\": \"same\"}", U, r).c_str());
+
+  TEST_ASSERT_EQUAL_STRING("", sf::parseRowTest("{\"pattern\": \"positions\", \"seconds\": 60}", U, r).c_str());
+  TEST_ASSERT_EQUAL(sf::RowTest::Positions, r.pattern);
+  TEST_ASSERT_EQUAL_UINT32(60, r.seconds);
+  TEST_ASSERT_EQUAL_STRING("pattern must be flaps, same or positions", sf::parseRowTest("{}", U, r).c_str());
+  TEST_ASSERT_EQUAL_STRING("expected a JSON object", sf::parseRowTest("3", U, r).c_str());
+}
+
+static void test_jog_request() {
+  uint16_t steps = 0;
+  TEST_ASSERT_EQUAL_STRING("", sf::parseJog("{\"steps\": 23}", steps).c_str());
+  TEST_ASSERT_EQUAL_UINT16(23, steps);
+  TEST_ASSERT_EQUAL_STRING("steps must be 1-2000", sf::parseJog("{\"steps\": 0}", steps).c_str());
+  TEST_ASSERT_EQUAL_STRING("give steps (1-2000)", sf::parseJog("{}", steps).c_str());
+  TEST_ASSERT_EQUAL_UINT16(23, steps);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_defaults);
@@ -187,5 +249,8 @@ int main() {
   RUN_TEST(test_clock_request);
   RUN_TEST(test_module_patch);
   RUN_TEST(test_module_patch_errors);
+  RUN_TEST(test_module_test_request);
+  RUN_TEST(test_row_test_request);
+  RUN_TEST(test_jog_request);
   return UNITY_END();
 }

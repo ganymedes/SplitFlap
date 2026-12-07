@@ -10,7 +10,7 @@ constexpr size_t kCrcSize = 2;
 
 bool knownCommand(uint8_t c) {
   return c >= static_cast<uint8_t>(BusCommand::ShowFlap) &&
-         c <= static_cast<uint8_t>(BusCommand::Unplace);
+         c <= static_cast<uint8_t>(BusCommand::ZeroHere);
 }
 
 }  // namespace
@@ -28,6 +28,8 @@ const char* commandName(BusCommand command) {
     case BusCommand::Reboot: return "reboot";
     case BusCommand::FactoryReset: return "factory reset";
     case BusCommand::Unplace: return "unplace";
+    case BusCommand::Jog: return "jog";
+    case BusCommand::ZeroHere: return "zero here";
   }
   return "?";
 }
@@ -45,6 +47,8 @@ bool payloadOk(BusCommand command, const uint8_t* payload, size_t len) {
     case BusCommand::Reboot: return len == 0;
     case BusCommand::FactoryReset: return len == 4;
     case BusCommand::Unplace: return len == 1;
+    case BusCommand::Jog: return len == 2;
+    case BusCommand::ZeroHere: return len == 0;
   }
   return false;
 }

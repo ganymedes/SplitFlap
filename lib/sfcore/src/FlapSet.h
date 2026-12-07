@@ -15,6 +15,7 @@ namespace sf {
 
 constexpr uint8_t kFlapCount = 45;
 constexpr uint8_t kBlankFlap = 0;
+constexpr uint8_t kFirstDigitFlap = 30;  // 0; 1-9 follow
 
 // Marks a line break inside a flap sequence. Never sent to a module.
 constexpr uint8_t kLineBreak = 0xFF;

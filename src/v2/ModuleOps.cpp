@@ -7,6 +7,7 @@
 #include "BusMaster.h"
 #include "Master.h"
 #include "Module.h"
+#include "Settings.h"
 
 namespace ops {
 
@@ -51,6 +52,12 @@ Target master() {
 }
 
 bool sendU8(const Target& t, sf::BusCommand cmd, uint8_t v) { return busmaster::send(t.address, cmd, &v, 1); }
+
+// As the module's last status says: standing still after homing.
+bool standsStill(const Target& t) {
+  const sf::BusModule* m = busmaster::table().findChip(t.chipId);
+  return m && m->status.state == sf::MotorState::Idle && (m->status.flags & sf::kFlagHomed);
+}
 
 }  // namespace
 
@@ -115,6 +122,19 @@ bool reboot(const Target& t) {
   return busmaster::send(t.address, sf::BusCommand::Reboot);
 }
 
+bool jog(const Target& t, uint16_t steps) {
+  if (t.isMaster) return module::jog(steps);
+  if (steps == 0 || steps > sf::kMaxJogSteps || !standsStill(t)) return false;
+  uint8_t p[2];
+  sf::putU16(p, steps);
+  return busmaster::send(t.address, sf::BusCommand::Jog, p, sizeof(p));
+}
+
+bool zeroHere(const Target& t) {
+  if (t.isMaster) return module::zeroHere() >= 0;
+  return standsStill(t) && busmaster::send(t.address, sf::BusCommand::ZeroHere);
+}
+
 void calibrateAll() {
   busmaster::send(sf::kGeneralCallAddress, sf::BusCommand::Calibrate);
   module::calibrate();
@@ -126,6 +146,7 @@ std::vector<Info> list() {
   me.isMaster = true;
   me.status = module::status();
   me.status.position = master::ownPosition();  // without one it drives position 0
+  me.lastSeenMs = millis();
   out.push_back(me);
 
   std::vector<Info> bus;
@@ -135,6 +156,9 @@ std::vector<Info> list() {
     i.hasInfo = m.hasInfo;
     i.address = m.address;
     i.status = m.status;
+    i.lastSeenMs = m.lastSeenMs;
+    i.missedPolls = m.missedPolls;
+    i.restarts = m.restarts;
     bus.push_back(i);
   }
   std::sort(bus.begin(), bus.end(), [](const Info& a, const Info& b) {

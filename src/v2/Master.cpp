@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 
+#include <algorithm>
+
 #include "BusMaster.h"
 #include "ConfigStore.h"
 #include "FlapSet.h"
@@ -20,8 +22,9 @@ sf::DisplayEngine gEngine;
 bool gWebRunning = false;
 bool gPortalShown = false;
 std::string gShownIp;  // the IP address last shown on the flaps
-std::vector<uint8_t> gLastLine;  // sent to the modules last
+std::vector<uint8_t> gLastLine;  // sent to the modules last (without test flaps)
 uint32_t gScanAt = 0;            // the first scan, once the modules have started
+sf::FlapTest gTest;
 
 // The modules start about as fast as the master; give them time for their I2C.
 constexpr uint32_t kFirstScanMs = 2000;
@@ -32,14 +35,61 @@ void applyDisplaySettings() {
   gEngine.setPageMs(gSettings.pageSeconds * 1000u);
 }
 
-// Sends a line to the modules: the master's own flap, and one broadcast for
-// the others. While the order wizard is open, the modules show its letters.
+// For busmaster::update(): a module's test flap, else its flap of the line.
+uint8_t wantedFlap(const sf::ModuleStatus& st) {
+  const uint8_t test = gTest.flapFor(st.chipId, st.position);
+  if (test != sf::kUnknownFlap) return test;
+  if (st.position == sf::kNoPosition || st.position >= gLastLine.size()) return sf::kUnknownFlap;
+  return gLastLine[st.position];
+}
+
+bool inLine(uint8_t position, const std::vector<uint8_t>& line) {
+  return position != sf::kNoPosition && position < line.size();
+}
+
+// Sends gLastLine with the test flaps: the master's own flap, one broadcast
+// for the others, and their test flaps to modules outside the row.
+void sendFlaps() {
+  std::vector<uint8_t> line = gLastLine;
+  const uint8_t own = ownPosition();
+  const uint32_t ownChip = ESP.getChipId();
+  for (size_t p = 0; p < line.size(); p++) {
+    uint32_t chip = 0;  // none: only a row test applies
+    if (p == own) {
+      chip = ownChip;
+    } else if (const sf::BusModule* m = busmaster::table().findPosition(static_cast<uint8_t>(p))) {
+      chip = m->status.chipId;
+    }
+    const uint8_t f = gTest.flapFor(chip, static_cast<uint8_t>(p));
+    if (f != sf::kUnknownFlap) line[p] = f;
+  }
+
+  if (own < line.size()) {
+    module::showFlap(line[own]);
+  } else {
+    const uint8_t f = gTest.flapFor(ownChip, sf::kNoPosition);
+    if (f != sf::kUnknownFlap) module::showFlap(f);
+  }
+  busmaster::broadcast(line);
+
+  const std::vector<uint32_t> ended = gTest.takeEnded();
+  for (const sf::BusModule& m : busmaster::table().modules()) {
+    if (m.missing() || inLine(m.status.position, line)) continue;
+    uint8_t f = gTest.flapFor(m.status.chipId, sf::kNoPosition);
+    // The display has no flap for it: the blank flap after its test
+    if (f == sf::kUnknownFlap && std::find(ended.begin(), ended.end(), m.status.chipId) != ended.end()) {
+      f = sf::kBlankFlap;
+    }
+    if (f != sf::kUnknownFlap) busmaster::send(m.address, sf::BusCommand::ShowFlap, &f, 1);
+  }
+}
+
+// Sends a line to the modules. While the order wizard is open, the modules
+// show its letters.
 void output(const std::vector<uint8_t>& line) {
   if (wizard::active()) return;
   gLastLine = line;
-  const uint8_t pos = ownPosition();
-  if (pos < line.size()) module::showFlap(line[pos]);
-  busmaster::broadcast(line);
+  sendFlaps();
 }
 
 std::vector<uint8_t> setupLine() {
@@ -115,12 +165,15 @@ void update(sf::Out& log) {
 
   refreshDisplay();
 
+  if (wizard::active()) gTest.stop();
+  if (gTest.update(millis()) && !wizard::active()) sendFlaps();
+
   if (gScanAt && static_cast<int32_t>(millis() - gScanAt) >= 0) {
     gScanAt = 0;
     const busmaster::ScanReport r = busmaster::scan(log);
     log.printf("Bus: %u modules found\n", static_cast<unsigned>(r.found));
   }
-  busmaster::update(wizard::active() ? nullptr : &gLastLine, log);
+  busmaster::update(wizard::active() ? nullptr : wantedFlap, log);
   wizard::update(log);
 }
 
@@ -164,6 +217,25 @@ std::string patchSettings(const std::string& json) {
   refreshDisplay();
   return "";
 }
+
+void testModule(uint32_t chipId, uint8_t flap, uint32_t blankMs, uint32_t ms) {
+  gTest.startModule(chipId, flap, blankMs, ms, millis());
+}
+
+void testRow(const sf::RowTestRequest& r) {
+  const uint32_t now = millis();
+  const uint8_t width = gEngine.width();
+  switch (r.pattern) {
+    case sf::RowTest::AllFlaps: gTest.startAllFlaps(width, r.seconds * 1000, now); break;
+    case sf::RowTest::SameFlap: gTest.startSameFlap(width, r.flap, r.seconds * 1000, now); break;
+    case sf::RowTest::Positions: gTest.startPositions(width, r.seconds * 1000, now); break;
+    case sf::RowTest::None: gTest.stop(); break;
+  }
+}
+
+void stopTest() { gTest.stop(); }
+
+const sf::FlapTest& flapTest() { return gTest; }
 
 uint8_t ownPosition() {
   const uint8_t pos = config::current().position;

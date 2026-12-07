@@ -55,6 +55,8 @@ enum class BusCommand : uint8_t {
   FactoryReset = 0x0A,    // [chip id u32]: only the module with that chip id
   Unplace = 0x0B,         // [address]: modules at that address forget their position and pick
                           // a temporary address (two placed modules answered at one address)
+  Jog = 0x0C,             // [steps u16]: turn that many steps forward (to find the zero offset)
+  ZeroHere = 0x0D,        // []: the position now becomes the blank flap (saves the zero offset)
 };
 
 const char* commandName(BusCommand command);
@@ -96,7 +98,7 @@ constexpr uint8_t kUnknownFlap = 0xFF;
 
 // Bits in ModuleStatus::flags
 constexpr uint8_t kFlagHomed = 0x01;       // the motor knows its position
-constexpr uint8_t kFlagHallActive = 0x02;  // the magnet is at the sensor
+constexpr uint8_t kFlagHallActive = 0x02;  // the magnet is at the sensor now
 constexpr uint8_t kFlagMaster = 0x04;      // this module is the master
 
 // What the master knows about a module, from its two kinds of reply.

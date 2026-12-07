@@ -105,7 +105,7 @@ void addModuleCommands(sf::Console& console) {
                    out.println("Steps must be 1-2000");
                    return false;
                  }
-                 if (!motor::jog(static_cast<uint16_t>(steps))) {
+                 if (!module::jog(static_cast<uint16_t>(steps))) {
                    out.println("Only while standing still after the magnet was found (calibrate first)");
                    return false;
                  }
@@ -120,13 +120,11 @@ void addModuleCommands(sf::Console& console) {
                    return true;
                  }
                  if (isWord(a[0], "here")) {
-                   int32_t offset = motor::zeroHere();
+                   const int32_t offset = module::zeroHere();
                    if (offset < 0) {
                      out.println("Only while standing still after the magnet was found (calibrate first)");
                      return false;
                    }
-                   config::current().zeroOffset = static_cast<uint16_t>(offset);
-                   config::save();
                    out.printf("Zero offset %ld steps, saved\n", static_cast<long>(offset));
                    return true;
                  }

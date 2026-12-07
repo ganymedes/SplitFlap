@@ -11,6 +11,7 @@
 
 #include "DisplayEngine.h"
 #include "FlapSet.h"
+#include "FlapTest.h"
 #include "Layout.h"
 #include "ModuleConfig.h"
 
@@ -85,5 +86,36 @@ struct ModulePatch {
 // Reads {"zeroOffset": 0-4095, "rpm": 1-30, "drive": "wave" or "full"}.
 // Returns "" on success, else the problem.
 std::string parseModulePatch(const std::string& json, ModulePatch& patch);
+
+constexpr uint32_t kMaxTestSeconds = kMaxTestMs / 1000;
+constexpr uint32_t kDefaultFlapStepSeconds = 2;
+constexpr uint16_t kMaxJogSteps = 2000;
+
+// What POST /api/modules/{id}/test asks for.
+struct ModuleTestRequest {
+  uint8_t flap = 0;
+  uint32_t blankSeconds = 0;            // the blank flap first, for that long
+  uint32_t seconds = kMaxTestSeconds;  // then the flap, for that long
+};
+
+// Reads {"flap": 0-44} or {"text": "A"} (one character that has a flap), and
+// optionally "blankSeconds" (0-60) and "seconds" (1-600). Returns "" on
+// success, else the problem.
+std::string parseModuleTest(const std::string& json, FlapSetVariant variant, ModuleTestRequest& request);
+
+// What POST /api/test asks for.
+struct RowTestRequest {
+  RowTest pattern = RowTest::None;
+  uint8_t flap = 0;  // SameFlap
+  // AllFlaps: seconds per flap (1-60, default 2); the others: how long (1-600, default 600)
+  uint32_t seconds = 0;
+};
+
+// Reads {"pattern": "flaps", "same" or "positions", "seconds": n}, and for
+// "same" the flap as parseModuleTest does. Returns "" or the problem.
+std::string parseRowTest(const std::string& json, FlapSetVariant variant, RowTestRequest& request);
+
+// Reads {"steps": 1-2000}. Returns "" or the problem.
+std::string parseJog(const std::string& json, uint16_t& steps);
 
 }  // namespace sf

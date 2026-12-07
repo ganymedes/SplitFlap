@@ -100,6 +100,57 @@ static void test_status_and_info_merge() {
   TEST_ASSERT_EQUAL_size_t(1, t.size());
 }
 
+static void test_missed_polls_add_up() {
+  ModuleTable t;
+  t.answered(0x0A, S, module(0xB2, 2), 0);
+  t.noAnswer(0x0A);
+  t.noAnswer(0x0A);
+  t.answered(0x0A, S, module(0xB2, 2), 10);
+  t.noAnswer(0x0A);
+  const BusModule* b = t.findChip(0xB2);
+  TEST_ASSERT_EQUAL_UINT8(1, b->failures);
+  TEST_ASSERT_EQUAL_UINT32(3, b->missedPolls);
+  t.noAnswer(0x0B);  // another address
+  TEST_ASSERT_EQUAL_UINT32(3, t.findChip(0xB2)->missedPolls);
+}
+
+static void test_notices_restarts_stalls_and_bad_frames() {
+  ModuleTable t;
+  ModuleStatus s = module(0xB2, 2);
+  s.uptimeMinutes = 30;
+  s.stalls = 1;
+  s.badFrames = 2;
+  TEST_ASSERT_EQUAL_UINT8(0, t.answered(0x0A, S, s, 0));  // the first reply: nothing to compare
+  TEST_ASSERT_EQUAL_UINT8(0, t.answered(0x0A, S, s, 10));
+
+  s.stalls = 2;
+  TEST_ASSERT_EQUAL_UINT8(sf::kNoticedStall, t.answered(0x0A, S, s, 20));
+  s.badFrames = 3;
+  s.uptimeMinutes = 31;
+  TEST_ASSERT_EQUAL_UINT8(sf::kNoticedBadFrames, t.answered(0x0A, S, s, 30));
+  TEST_ASSERT_EQUAL_UINT16(0, t.findChip(0xB2)->restarts);
+
+  // Restarted: the uptime went back; counters start again at 0
+  s.uptimeMinutes = 0;
+  s.stalls = 0;
+  s.badFrames = 0;
+  TEST_ASSERT_EQUAL_UINT8(sf::kNoticedRestart, t.answered(0x0A, S, s, 40));
+  TEST_ASSERT_EQUAL_UINT16(1, t.findChip(0xB2)->restarts);
+
+  // Restarted and stalled since: both
+  s.uptimeMinutes = 5;
+  TEST_ASSERT_EQUAL_UINT8(0, t.answered(0x0A, S, s, 50));
+  s.uptimeMinutes = 0;
+  s.stalls = 1;
+  TEST_ASSERT_EQUAL_UINT8(sf::kNoticedRestart | sf::kNoticedStall, t.answered(0x0A, S, s, 60));
+  TEST_ASSERT_EQUAL_UINT16(2, t.findChip(0xB2)->restarts);
+
+  // Info replies don't count
+  ModuleStatus info;
+  info.chipId = 0xB2;
+  TEST_ASSERT_EQUAL_UINT8(0, t.answered(0x0A, sf::ReplyKind::Info, info, 70));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_add_and_update_by_chip);
@@ -107,5 +158,7 @@ int main() {
   RUN_TEST(test_another_module_at_the_address);
   RUN_TEST(test_position_taken);
   RUN_TEST(test_status_and_info_merge);
+  RUN_TEST(test_missed_polls_add_up);
+  RUN_TEST(test_notices_restarts_stalls_and_bad_frames);
   return UNITY_END();
 }

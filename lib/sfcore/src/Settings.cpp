@@ -65,6 +65,34 @@ std::string readNumber(JsonObjectConst o, const char* key, long min, long max, l
   return "";
 }
 
+// Reads a JSON object.
+std::string readObject(const std::string& json, JsonDocument& doc) {
+  DeserializationError error = deserializeJson(doc, json);
+  if (error) return std::string("invalid JSON: ") + error.c_str();
+  if (!doc.is<JsonObjectConst>()) return "expected a JSON object";
+  return "";
+}
+
+// Reads "flap" (0-44) or "text" (one character that has a flap).
+std::string readFlap(JsonObjectConst o, FlapSetVariant variant, uint8_t& flap) {
+  long n = -1;
+  std::string err = readNumber(o, "flap", 0, kFlapCount - 1, n);
+  if (!err.empty()) return err;
+  if (n >= 0) {
+    flap = static_cast<uint8_t>(n);
+    return "";
+  }
+  std::string text;
+  if (!readString(o, "text", 8, false, text).empty()) return "text must be one character";
+  if (text.empty()) return "give flap (0-44) or text (one character)";
+  const std::vector<uint8_t> flaps = textToFlaps(text.c_str(), text.size(), variant);
+  if (flaps.size() != 1 || flaps[0] == kLineBreak || (flaps[0] == kBlankFlap && text != " ")) {
+    return "no flap for \"" + text + "\"";
+  }
+  flap = flaps[0];
+  return "";
+}
+
 std::string readContent(JsonObjectConst o, const char* textKey, Content& content) {
   std::string err = readString(o, textKey, kMaxContentText, true, content.text);
   if (!err.empty()) return err;
@@ -290,6 +318,63 @@ std::string parseModulePatch(const std::string& json, ModulePatch& patch) {
   }
   if (!next.hasZeroOffset && !next.hasRpm && !next.hasDrive) return "give zeroOffset, rpm or drive";
   patch = next;
+  return "";
+}
+
+std::string parseModuleTest(const std::string& json, FlapSetVariant variant, ModuleTestRequest& request) {
+  JsonDocument doc;
+  std::string err = readObject(json, doc);
+  if (!err.empty()) return err;
+  JsonObjectConst o = doc.as<JsonObjectConst>();
+
+  ModuleTestRequest next;
+  if (!(err = readFlap(o, variant, next.flap)).empty()) return err;
+  long n = 0;
+  if (!(err = readNumber(o, "blankSeconds", 0, 60, n)).empty()) return err;
+  next.blankSeconds = static_cast<uint32_t>(n);
+  n = kMaxTestSeconds;
+  if (!(err = readNumber(o, "seconds", 1, kMaxTestSeconds, n)).empty()) return err;
+  next.seconds = static_cast<uint32_t>(n);
+  request = next;
+  return "";
+}
+
+std::string parseRowTest(const std::string& json, FlapSetVariant variant, RowTestRequest& request) {
+  JsonDocument doc;
+  std::string err = readObject(json, doc);
+  if (!err.empty()) return err;
+  JsonObjectConst o = doc.as<JsonObjectConst>();
+
+  RowTestRequest next;
+  std::string pattern;
+  readString(o, "pattern", 10, false, pattern);
+  if (pattern == rowTestName(RowTest::AllFlaps)) {
+    next.pattern = RowTest::AllFlaps;
+  } else if (pattern == rowTestName(RowTest::SameFlap)) {
+    next.pattern = RowTest::SameFlap;
+  } else if (pattern == rowTestName(RowTest::Positions)) {
+    next.pattern = RowTest::Positions;
+  } else {
+    return "pattern must be flaps, same or positions";
+  }
+  if (next.pattern == RowTest::SameFlap && !(err = readFlap(o, variant, next.flap)).empty()) return err;
+
+  const bool perFlap = next.pattern == RowTest::AllFlaps;
+  long n = perFlap ? kDefaultFlapStepSeconds : kMaxTestSeconds;
+  if (!(err = readNumber(o, "seconds", 1, perFlap ? 60 : kMaxTestSeconds, n)).empty()) return err;
+  next.seconds = static_cast<uint32_t>(n);
+  request = next;
+  return "";
+}
+
+std::string parseJog(const std::string& json, uint16_t& steps) {
+  JsonDocument doc;
+  std::string err = readObject(json, doc);
+  if (!err.empty()) return err;
+  long n = -1;
+  if (!(err = readNumber(doc.as<JsonObjectConst>(), "steps", 1, kMaxJogSteps, n)).empty()) return err;
+  if (n < 0) return "give steps (1-2000)";
+  steps = static_cast<uint16_t>(n);
   return "";
 }
 

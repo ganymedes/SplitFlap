@@ -87,15 +87,26 @@ void moveAway(uint8_t address, bool unplace, sf::Out& log) {
   }
 }
 
-void fixFlap(uint8_t address, const sf::ModuleStatus& st, const std::vector<uint8_t>* line) {
-  if (!line || millis() - gLastBroadcast < kQuietAfterBroadcastMs) return;
-  if (st.position == sf::kNoPosition || st.position >= line->size()) return;
+void fixFlap(uint8_t address, const sf::ModuleStatus& st, WantedFlap wanted) {
+  if (!wanted || millis() - gLastBroadcast < kQuietAfterBroadcastMs) return;
   if (st.state == sf::MotorState::Stalled) return;
-  const uint8_t flap = (*line)[st.position];
-  if (st.targetFlap != flap) send(address, sf::BusCommand::ShowFlap, &flap, 1);
+  const uint8_t flap = wanted(st);
+  if (flap != sf::kUnknownFlap && st.targetFlap != flap) send(address, sf::BusCommand::ShowFlap, &flap, 1);
 }
 
-void pollNext(const std::vector<uint8_t>* line, sf::Out& log) {
+void report(uint8_t noticed, const sf::ModuleStatus& st, sf::Out& log) {
+  const unsigned chip = static_cast<unsigned>(st.chipId);
+  if (noticed & sf::kNoticedRestart) log.printf("Bus: module %06X restarted\n", chip);
+  if (noticed & sf::kNoticedStall) {
+    log.printf("Bus: module %06X stalled (%u times since its start)%s\n", chip, st.stalls,
+               st.state == sf::MotorState::Stalled ? ", stopped: check it, then calibrate" : ", trying again");
+  }
+  if (noticed & sf::kNoticedBadFrames) {
+    log.printf("Bus: module %06X rejected a message (%u since its start)\n", chip, st.badFrames);
+  }
+}
+
+void pollNext(WantedFlap wanted, sf::Out& log) {
   if (gTable.size() == 0) return;
   if (gPollIndex >= gTable.size()) gPollIndex = 0;
   const sf::BusModule polled = gTable.modules()[gPollIndex++];
@@ -103,8 +114,11 @@ void pollNext(const std::vector<uint8_t>* line, sf::Out& log) {
   sf::ModuleStatus reply;
   const Reply r = readReply(polled.address, kind, reply, kReadTries);
   if (r == Reply::Ok) {
-    gTable.answered(polled.address, kind, reply, millis());
-    if (kind == sf::ReplyKind::Status) fixFlap(polled.address, reply, line);
+    const uint8_t noticed = gTable.answered(polled.address, kind, reply, millis());
+    if (kind == sf::ReplyKind::Status) {
+      report(noticed, reply, log);
+      fixFlap(polled.address, reply, wanted);
+    }
   } else {
     gTable.noAnswer(polled.address);
     if (r == Reply::Mixed) moveAway(polled.address, false, log);
@@ -148,11 +162,11 @@ void begin() {
   Wire.setClockStretchLimit(kClockStretchUs);
 }
 
-void update(const std::vector<uint8_t>* line, sf::Out& log) {
+void update(WantedFlap wanted, sf::Out& log) {
   const uint32_t now = millis();
   if (now - gLastTick < kTickMs) return;
   gLastTick = now;
-  pollNext(line, log);
+  pollNext(wanted, log);
   probeNext(log);
 }
 

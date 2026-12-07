@@ -77,6 +77,11 @@
     </div>
     <p id="modulesMsg" class="msg"></p>
 
+    <div id="testBanner" class="banner" hidden>
+      <span id="testText"></span>
+      <button type="button" id="testStop">End test</button>
+    </div>
+
     <div id="orderPanel" class="order" hidden>
       <h3>Set the order</h3>
       <p>Each module shows a letter now. Type the letters as you see them from left to right.
@@ -91,12 +96,54 @@
     </div>
 
     <div class="scroll">
-      <table>
-        <thead><tr><th>Pos.</th><th>Role</th><th>Chip</th><th>Addr.</th><th>State</th><th>Flap</th><th>Steps/turn</th><th>Zero</th><th>Stalls</th><th>Firmware</th><th></th></tr></thead>
+      <table class="modules">
+        <thead><tr>
+          <th>Pos.</th><th>Chip</th><th>Addr.</th><th>State</th><th>Flap</th>
+          <th title="The magnet is at the hall sensor now">Magnet</th>
+          <th>Zero</th><th>Drive</th><th>rpm</th><th>Stalls</th>
+          <th title="Messages the module rejected since its start (bad CRC, length or command)">Rejected</th>
+          <th title="Polls without an answer since the last scan">Missed</th>
+          <th title="The module's last answer">Last seen</th>
+          <th title="Since the module's start; restarts the master noticed since the last scan">Running</th>
+          <th></th>
+        </tr></thead>
         <tbody id="modules"></tbody>
       </table>
     </div>
-    <p class="muted small">Zero: the steps from the magnet to the blank flap. Type a new value and press Enter; the module turns to its flap again.</p>
+    <p class="muted small">Zero: the steps from the magnet to the blank flap. Type a new value and press Enter; the module turns to its flap again.
+      Drive, rpm: change them here, they're saved on the module. <b>Identify</b> shows “?” on that module for 10 seconds.
+      <b>Tools</b>: test flaps, zero offset in half flaps, jog, steps per turn.</p>
+
+    <details class="rowtests">
+      <summary>Test the row</summary>
+      <div class="testline">
+        <span>Every flap one by one,</span>
+        <input id="stepSeconds" type="number" min="1" max="60" value="2"> <span>s each</span>
+        <button type="button" data-test="flaps">Start</button>
+      </div>
+      <div class="testline">
+        <span>Every module shows</span>
+        <select id="sameFlap" class="flapSelect" data-default="1"></select>
+        <button type="button" data-test="same">Start</button>
+      </div>
+      <div class="testline">
+        <span>Every module shows the last digit of its position (as in the table)</span>
+        <button type="button" data-test="positions">Start</button>
+      </div>
+      <p class="muted small">A test ends after 10 minutes, or with <b>End test</b>; then the display shows its text again.</p>
+    </details>
+  </section>
+
+  <section class="card">
+    <div class="cardhead">
+      <h2>Log</h2>
+      <button type="button" id="logClear">Clear</button>
+    </div>
+    <p class="muted small top0">The master's recent messages, newest first: modules found, lost, restarted or stalled,
+      rejected messages, WiFi, and what was changed on this page. It keeps the last 32 and starts empty after a restart.</p>
+    <div class="scroll">
+      <table class="log"><tbody id="log"></tbody></table>
+    </div>
   </section>
 
   <section class="card">

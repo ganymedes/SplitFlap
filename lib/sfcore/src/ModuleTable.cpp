@@ -24,9 +24,21 @@ void merge(ModuleStatus& to, ReplyKind kind, const ModuleStatus& from) {
   }
 }
 
+// Compares a new status reply with the last one.
+uint8_t notice(const ModuleStatus& last, const ModuleStatus& now) {
+  uint8_t n = 0;
+  const bool restarted = now.uptimeMinutes < last.uptimeMinutes || now.stalls < last.stalls ||
+                         now.badFrames < last.badFrames;
+  if (restarted) n |= kNoticedRestart;
+  // After a restart the counters start again at 0
+  if (now.stalls > (restarted ? 0 : last.stalls)) n |= kNoticedStall;
+  if (now.badFrames > (restarted ? 0 : last.badFrames)) n |= kNoticedBadFrames;
+  return n;
+}
+
 }  // namespace
 
-void ModuleTable::answered(uint8_t address, ReplyKind kind, const ModuleStatus& reply, uint32_t nowMs) {
+uint8_t ModuleTable::answered(uint8_t address, ReplyKind kind, const ModuleStatus& reply, uint32_t nowMs) {
   BusModule* entry = nullptr;
   for (BusModule& m : modules_) {
     if (m.status.chipId == reply.chipId) {
@@ -39,6 +51,11 @@ void ModuleTable::answered(uint8_t address, ReplyKind kind, const ModuleStatus& 
     modules_.emplace_back();
     entry = &modules_.back();
   }
+  uint8_t noticed = 0;
+  if (kind == ReplyKind::Status && entry->hasStatus) {
+    noticed = notice(entry->status, reply);
+    if ((noticed & kNoticedRestart) && entry->restarts < 0xFFFF) entry->restarts++;
+  }
   merge(entry->status, kind, reply);
   if (kind == ReplyKind::Status) {
     entry->hasStatus = true;
@@ -48,11 +65,14 @@ void ModuleTable::answered(uint8_t address, ReplyKind kind, const ModuleStatus& 
   entry->address = address;
   entry->lastSeenMs = nowMs;
   entry->failures = 0;
+  return noticed;
 }
 
 void ModuleTable::noAnswer(uint8_t address) {
   for (BusModule& m : modules_) {
-    if (m.address == address && m.failures < 255) m.failures++;
+    if (m.address != address) continue;
+    if (m.failures < 255) m.failures++;
+    m.missedPolls++;
   }
 }
 

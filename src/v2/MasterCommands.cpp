@@ -7,6 +7,7 @@
 
 #include "BuildInfo.h"
 #include "BusMaster.h"
+#include "Events.h"
 #include "FlapSet.h"
 #include "Master.h"
 #include "Module.h"
@@ -202,7 +203,7 @@ void addMasterCommands(sf::Console& console) {
                  return true;
                }});
 
-  console.add({"module", "<position|chip> calibrate|zero <steps>|speed <rpm>|drive wave|full|reboot",
+  console.add({"module", "<position|chip> calibrate|zero <steps>|zero here|jog <steps>|speed <rpm>|drive wave|full|reboot",
                "Control one module of the display, e.g. module 3 zero 120", 2, 3, true,
                [](const sf::Args& a, sf::Out& out) {
                  ops::Target t;
@@ -218,6 +219,14 @@ void addMasterCommands(sf::Console& console) {
                    ok = ops::calibrate(t);
                  } else if (isWord(what, "reboot") && a.count() == 2) {
                    ok = ops::reboot(t);
+                 } else if (isWord(what, "zero") && a.count() == 3 && isWord(a[2], "here")) {
+                   ok = ops::zeroHere(t);
+                 } else if (isWord(what, "jog") && a.count() == 3) {
+                   if (!a.getUint(2, 1, sf::kMaxJogSteps, n)) {
+                     out.println("Steps must be 1-2000");
+                     return false;
+                   }
+                   ok = ops::jog(t, static_cast<uint16_t>(n));
                  } else if (isWord(what, "zero") && a.count() == 3) {
                    if (!a.getUint(2, 0, sf::kMaxZeroOffset, n)) {
                      out.println("The zero offset must be 0-4095 steps");
@@ -233,11 +242,15 @@ void addMasterCommands(sf::Console& console) {
                  } else if (isWord(what, "drive") && a.count() == 3 && (isWord(a[2], "wave") || isWord(a[2], "full"))) {
                    ok = ops::setDriveMode(t, isWord(a[2], "full") ? sf::DriveMode::Full : sf::DriveMode::Wave);
                  } else {
-                   out.println("Usage: module <position|chip> calibrate|zero <steps>|speed <rpm>|drive wave|full|reboot");
+                   out.println(
+                       "Usage: module <position|chip> calibrate|zero <steps>|zero here|jog <steps>|speed <rpm>|"
+                       "drive wave|full|reboot");
                    return false;
                  }
                  if (!ok) {
-                   out.println("The module didn't take it");
+                   out.println(isWord(what, "jog") || isWord(what, "zero")
+                                   ? "The module didn't take it (jog and zero here: only while it stands still)"
+                                   : "The module didn't take it");
                    return false;
                  }
                  out.println("Done");
@@ -274,6 +287,28 @@ void addMasterCommands(sf::Console& console) {
                    out.printf("Time %s (%s)\n", buf, master::settings().timezone.c_str());
                  } else {
                    out.println("Time: not known yet");
+                 }
+                 return true;
+               }});
+
+  console.add({"log", "[clear]", "Show the recent log lines (as on the web page), or clear them", 0, 1, true,
+               [](const sf::Args& a, sf::Out& out) {
+                 if (a.count() == 1) {
+                   if (!isWord(a[0], "clear")) {
+                     out.println("Usage: log [clear]");
+                     return false;
+                   }
+                   events::clear();
+                   return true;
+                 }
+                 const sf::EventLog& e = events::entries();
+                 for (size_t i = 0; i < e.size(); i++) {
+                   const std::string time = events::timeText(e.at(i));
+                   if (time.empty()) {
+                     out.printf("%7lu s  %s\n", static_cast<unsigned long>(e.at(i).ms / 1000), e.at(i).text);
+                   } else {
+                     out.printf("%s  %s\n", time.c_str() + 11, e.at(i).text);  // the time of day
+                   }
                  }
                  return true;
                }});

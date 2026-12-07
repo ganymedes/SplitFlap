@@ -7,6 +7,7 @@
 
 #include "BuildInfo.h"
 #include "BusMaster.h"
+#include "Events.h"
 #include "FlapSet.h"
 #include "Master.h"
 #include "Module.h"
@@ -49,6 +50,11 @@ void sendError(int code, const std::string& message) {
   doc["error"] = message;
   sendJson(code, doc);
 }
+
+// Serial and the web page's log
+sf::Out& log() { return events::log(); }
+
+unsigned chip(const ops::Target& t) { return static_cast<unsigned>(t.chipId); }
 
 void addContent(JsonObject o, const sf::Content& c) {
   o["kind"] = sf::contentKindName(c.kind);
@@ -107,8 +113,18 @@ void addModules(JsonArray a) {
       m["flapLabel"] = sf::flapLabel(s.flap, master::settings().flapSet);
     }
     m["homed"] = (s.flags & sf::kFlagHomed) != 0;
+    m["magnet"] = (s.flags & sf::kFlagHallActive) != 0;
+    const uint8_t test = master::flapTest().flapFor(s.chipId, s.position);
+    if (test == sf::kUnknownFlap) {
+      m["testFlap"] = nullptr;
+    } else {
+      m["testFlap"] = test;
+    }
     m["stalls"] = s.stalls;
     m["badFrames"] = s.badFrames;
+    m["missedPolls"] = i.missedPolls;
+    m["restarts"] = i.restarts;
+    m["lastSeenSeconds"] = (millis() - i.lastSeenMs) / 1000;
     m["uptimeMinutes"] = s.uptimeMinutes;
     if (i.hasInfo) {
       m["stepsPerRev"] = s.stepsPerRev;
@@ -121,6 +137,35 @@ void addModules(JsonArray a) {
       for (const char* k : {"stepsPerRev", "zeroOffset", "rpm", "drive", "build", "sameFirmware"}) m[k] = nullptr;
     }
   }
+}
+
+// The running test, or null.
+void addTest(JsonVariant v) {
+  const sf::FlapTest& t = master::flapTest();
+  if (!t.active()) {
+    v.set(nullptr);
+    return;
+  }
+  JsonObject o = v.to<JsonObject>();
+  const sf::FlapSetVariant set = master::settings().flapSet;
+  if (t.row() == sf::RowTest::None) {
+    o["row"] = nullptr;
+  } else {
+    o["row"] = sf::rowTestName(t.row());
+    if (t.row() != sf::RowTest::Positions) {
+      o["flap"] = t.rowFlap();
+      o["flapLabel"] = sf::flapLabel(t.rowFlap(), set);
+    }
+  }
+  JsonArray mods = o["modules"].to<JsonArray>();
+  for (const sf::ModuleTest& m : t.modules()) {
+    JsonObject j = mods.add<JsonObject>();
+    j["chipId"] = hex(m.chipId, 6);
+    j["flap"] = m.flap;
+    j["flapLabel"] = sf::flapLabel(m.flap, set);
+    j["blankNow"] = m.blankNow;
+  }
+  o["secondsLeft"] = (t.msLeft(millis()) + 999) / 1000;
 }
 
 void addOrder(JsonObject o) {
@@ -169,6 +214,8 @@ void handleStatus() {
   addDisplay(doc["display"].to<JsonObject>());
   addModules(doc["modules"].to<JsonArray>());
   doc["orderWizard"] = wizard::active();
+  addTest(doc["test"]);
+  doc["logCount"] = events::entries().total();
   sendJson(200, doc);
 }
 
@@ -218,6 +265,7 @@ void handlePatchSettings() {
     sendError(400, error);
     return;
   }
+  log().println("Web: settings saved");
   sendSettings();
 }
 
@@ -243,9 +291,114 @@ void sendDone(bool ok) {
   }
 }
 
-void handleModuleAction(bool (*action)(const ops::Target&)) {
+void handleModuleAction(bool (*action)(const ops::Target&), const char* what) {
   ops::Target t;
-  if (findTarget(t)) sendDone(action(t));
+  if (!findTarget(t)) return;
+  log().printf("Web: %s %06X\n", what, chip(t));
+  sendDone(action(t));
+}
+
+// The flap a module was asked for last (kUnknownFlap if not known).
+uint8_t targetFlap(const ops::Target& t) {
+  if (t.isMaster) return module::status().targetFlap;
+  const sf::BusModule* m = busmaster::table().findChip(t.chipId);
+  return m ? m->status.targetFlap : sf::kUnknownFlap;
+}
+
+constexpr uint8_t kQuestionFlap = 43;
+constexpr uint8_t kExclamationFlap = 44;
+constexpr uint32_t kIdentifyMs = 10000;
+
+void handleIdentify() {
+  ops::Target t;
+  if (!findTarget(t)) return;
+  // A flap that differs from the one it shows, so it turns
+  const uint8_t flap = targetFlap(t) == kQuestionFlap ? kExclamationFlap : kQuestionFlap;
+  master::testModule(t.chipId, flap, 0, kIdentifyMs);
+  gServer.send(204);
+}
+
+void handleModuleTest() {
+  sf::ModuleTestRequest r;
+  std::string error = sf::parseModuleTest(body(), master::settings().flapSet, r);
+  if (!error.empty()) {
+    sendError(400, error);
+    return;
+  }
+  ops::Target t;
+  if (!findTarget(t)) return;
+  log().printf("Web: test %06X, flap %u for %u s\n", chip(t), r.flap, static_cast<unsigned>(r.seconds));
+  master::testModule(t.chipId, r.flap, r.blankSeconds * 1000, r.seconds * 1000);
+  gServer.send(204);
+}
+
+void handleJog() {
+  uint16_t steps;
+  std::string error = sf::parseJog(body(), steps);
+  if (!error.empty()) {
+    sendError(400, error);
+    return;
+  }
+  ops::Target t;
+  if (!findTarget(t)) return;
+  log().printf("Web: jog %06X %u steps\n", chip(t), steps);
+  if (ops::jog(t, steps)) {
+    gServer.send(204);
+  } else {
+    sendError(502, "only while the module stands still after finding its magnet (calibrate it first)");
+  }
+}
+
+void handleZeroHere() {
+  ops::Target t;
+  if (!findTarget(t)) return;
+  log().printf("Web: zero here %06X\n", chip(t));
+  if (ops::zeroHere(t)) {
+    gServer.send(204);
+  } else {
+    sendError(502, "only while the module stands still after finding its magnet (calibrate it first)");
+  }
+}
+
+void handleRowTest() {
+  sf::RowTestRequest r;
+  std::string error = sf::parseRowTest(body(), master::settings().flapSet, r);
+  if (!error.empty()) {
+    sendError(400, error);
+    return;
+  }
+  log().printf("Web: row test %s\n", sf::rowTestName(r.pattern));
+  master::testRow(r);
+  gServer.send(204);
+}
+
+void sendFlaps() {
+  JsonDocument doc;
+  const sf::FlapSetVariant set = master::settings().flapSet;
+  doc["flapSet"] = sf::flapSetName(set);
+  JsonArray a = doc["flaps"].to<JsonArray>();
+  for (uint8_t f = 0; f < sf::kFlapCount; f++) a.add(sf::flapLabel(f, set));
+  sendJson(200, doc);
+}
+
+void sendLog() {
+  JsonDocument doc;
+  const sf::EventLog& e = events::entries();
+  doc["count"] = e.total();
+  JsonArray a = doc["events"].to<JsonArray>();
+  for (size_t i = 0; i < e.size(); i++) {
+    const sf::Event& ev = e.at(i);
+    JsonObject o = a.add<JsonObject>();
+    const std::string time = events::timeText(ev);
+    if (time.empty()) {
+      o["time"] = nullptr;
+    } else {
+      o["time"] = time;
+    }
+    o["uptime"] = ev.ms / 1000;
+    o["text"] = static_cast<const char*>(ev.text);  // kept by pointer: the log doesn't change meanwhile
+  }
+  sendJson(200, doc);
 }
 
 void handlePatchModule() {
@@ -257,6 +410,11 @@ void handlePatchModule() {
   }
   ops::Target t;
   if (!findTarget(t)) return;
+  log().printf("Web: module %06X", chip(t));
+  if (patch.hasZeroOffset) log().printf(", zero offset %u", patch.zeroOffset);
+  if (patch.hasRpm) log().printf(", %u rpm", patch.rpm);
+  if (patch.hasDrive) log().printf(", drive %s", patch.drive == sf::DriveMode::Full ? "full" : "wave");
+  log().println();
   bool ok = true;
   if (patch.hasRpm) ok = ops::setSpeed(t, patch.rpm) && ok;
   if (patch.hasDrive) ok = ops::setDriveMode(t, patch.drive) && ok;
@@ -265,8 +423,8 @@ void handlePatchModule() {
 }
 
 void handleScan() {
-  sf::StringOut log;
-  const busmaster::ScanReport r = busmaster::scan(log);
+  const busmaster::ScanReport r = busmaster::scan(log());
+  log().printf("Web: scan, %u modules found\n", static_cast<unsigned>(r.found));
   JsonDocument doc;
   doc["found"] = r.found;
   doc["moved"] = r.moved;
@@ -283,8 +441,8 @@ void sendOrder(int code) {
 }
 
 void handleOrderStart() {
-  sf::StringOut log;
-  std::string error = wizard::start(log);
+  log().println("Web: order wizard");
+  std::string error = wizard::start(log());
   if (!error.empty()) {
     sendError(400, error);
     return;
@@ -307,8 +465,8 @@ void handleOrderFinish() {
   } else {
     typed = body();
   }
-  sf::StringOut log;
-  std::string error = wizard::finish(typed, log);
+  log().printf("Web: order %s\n", typed.c_str());
+  std::string error = wizard::finish(typed, log());
   if (!error.empty()) {
     sendError(400, error);
     return;
@@ -323,6 +481,7 @@ void handleConsole() {
   }
   std::string line = body();
   if (line.empty()) line = std::string(gServer.arg("command").c_str());
+  log().printf("Web console: %s\n", line.c_str());
   sf::StringOut out;
   gConsole->execute(line.c_str(), out);
   gServer.send(200, "text/plain; charset=utf-8", out.text.c_str());
@@ -372,25 +531,46 @@ void addRoutes() {
   gServer.on("/api/modules", HTTP_GET, sendModules);
   gServer.on("/api/modules/scan", HTTP_POST, handleScan);
   gServer.on(UriBraces("/api/modules/{}"), HTTP_PATCH, handlePatchModule);
-  gServer.on(UriBraces("/api/modules/{}/calibrate"), HTTP_POST, [] { handleModuleAction(ops::calibrate); });
-  gServer.on(UriBraces("/api/modules/{}/reboot"), HTTP_POST, [] { handleModuleAction(ops::reboot); });
+  gServer.on(UriBraces("/api/modules/{}/calibrate"), HTTP_POST,
+             [] { handleModuleAction(ops::calibrate, "calibrate"); });
+  gServer.on(UriBraces("/api/modules/{}/reboot"), HTTP_POST, [] { handleModuleAction(ops::reboot, "restart"); });
+  gServer.on(UriBraces("/api/modules/{}/identify"), HTTP_POST, handleIdentify);
+  gServer.on(UriBraces("/api/modules/{}/test"), HTTP_POST, handleModuleTest);
+  gServer.on(UriBraces("/api/modules/{}/jog"), HTTP_POST, handleJog);
+  gServer.on(UriBraces("/api/modules/{}/zero-here"), HTTP_POST, handleZeroHere);
   gServer.on("/api/calibrate", HTTP_POST, [] {
+    log().println("Web: calibrate all");
     ops::calibrateAll();
+    gServer.send(204);
+  });
+  gServer.on("/api/test", HTTP_POST, handleRowTest);
+  gServer.on("/api/test/stop", HTTP_POST, [] {
+    if (master::flapTest().active()) log().println("Web: tests ended");
+    master::stopTest();
+    gServer.send(204);
+  });
+  gServer.on("/api/flaps", HTTP_GET, sendFlaps);
+  gServer.on("/api/log", HTTP_GET, sendLog);
+  gServer.on("/api/log/clear", HTTP_POST, [] {
+    events::clear();
     gServer.send(204);
   });
   gServer.on("/api/order", HTTP_GET, [] { sendOrder(200); });
   gServer.on("/api/order/start", HTTP_POST, handleOrderStart);
   gServer.on("/api/order", HTTP_POST, handleOrderFinish);
   gServer.on("/api/order/cancel", HTTP_POST, [] {
+    log().println("Web: order wizard cancelled");
     wizard::cancel();
     gServer.send(204);
   });
   gServer.on("/api/console", HTTP_POST, handleConsole);
   gServer.on("/api/reboot", HTTP_POST, [] {
+    log().println("Web: restart");
     gServer.send(204);
     module::rebootSoon();
   });
   gServer.on("/api/wifi/reset", HTTP_POST, [] {
+    log().println("Web: forget the WiFi");
     gServer.send(204);
     network::forgetWifi();
     module::rebootSoon();

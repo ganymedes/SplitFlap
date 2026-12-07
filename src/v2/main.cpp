@@ -11,6 +11,7 @@
 #include "BuildInfo.h"
 #include "ConfigStore.h"
 #include "Console.h"
+#include "Events.h"
 #include "Led.h"
 #include "Master.h"
 #include "MasterCommands.h"
@@ -45,22 +46,25 @@ void setup() {
   Serial.begin(115200);
   Serial.println();
   Serial.println();
-  gSerial.printf("SplitFlap firmware rewrite, build %08X (%s, %s)\n", build::id, build::git, build::time);
+  events::begin(gSerial);
+  sf::Out& log = events::log();  // serial and the web page's log
+  log.printf("SplitFlap firmware rewrite, build %08X (%s, %s)\n", build::id, build::git, build::time);
+  log.printf("Started: %s\n", ESP.getResetReason().c_str());
 
   const sf::ConfigStatus configStatus = config::load();
   sf::ModuleConfig& cfg = config::current();
   if (configStatus != sf::ConfigStatus::Ok) {
-    gSerial.printf("Settings: %s, using the defaults\n", sf::configStatusName(configStatus));
+    log.printf("Settings: %s, using the defaults\n", sf::configStatusName(configStatus));
   }
 
-  if (presses > 1) gSerial.printf("Reset button pressed %u times in a row\n", presses);
+  if (presses > 1) log.printf("Reset button pressed %u times in a row\n", presses);
   if (presses >= kPressesForMaster && cfg.role != sf::Role::Master) {
     cfg.role = sf::Role::Master;
     config::save();
-    gSerial.println("This board is now the master");
+    log.println("This board is now the master");
   }
 
-  module::begin(gSerial);
+  module::begin(log);
   addModuleCommands(gConsole);
   gConsole.setMaster(module::isMaster());
 
@@ -69,11 +73,11 @@ void setup() {
 
   if (module::isMaster()) {
     if (presses >= kPressesForWifiReset) {
-      gSerial.println("Forgetting the WiFi (reset button pressed 3 or more times)");
+      log.println("Forgetting the WiFi (reset button pressed 3 or more times)");
       network::forgetWifi();
     }
     addMasterCommands(gConsole);
-    master::begin(gSerial, gConsole);
+    master::begin(log, gConsole);
   }
   gSerial.println("Type help for the commands.");
 }
@@ -89,8 +93,8 @@ void loop() {
     }
   }
 
-  module::update(gSerial);
-  if (module::isMaster()) master::update(gSerial);
+  module::update(events::log());
+  if (module::isMaster()) master::update(events::log());
   reset_counter::update();
 
   const bool stalled = motor::status().state == sf::MotorState::Stalled;

@@ -160,6 +160,25 @@ static void test_unplace_and_addresses() {
   TEST_ASSERT_EQUAL_UINT8(sf::kI2cAddressMax, sf::addressForPosition(sf::kMaxPosition));
 }
 
+static void test_jog_and_zero_here() {
+  std::vector<uint8_t> f = encode(BusCommand::Jog, {0x17, 0x00});
+  TEST_ASSERT_EQUAL_size_t(5, f.size());
+  BusCommand c;
+  const uint8_t* p;
+  size_t n;
+  TEST_ASSERT_TRUE(sf::decodeCommand(f.data(), f.size(), c, p, n));
+  TEST_ASSERT_EQUAL(BusCommand::Jog, c);
+  TEST_ASSERT_EQUAL_UINT16(23, sf::getU16(p));
+  TEST_ASSERT_EQUAL_size_t(0, encode(BusCommand::Jog, {1}).size());
+
+  f = encode(BusCommand::ZeroHere, {});
+  TEST_ASSERT_EQUAL_size_t(3, f.size());
+  TEST_ASSERT_TRUE(sf::decodeCommand(f.data(), f.size(), c, p, n));
+  TEST_ASSERT_EQUAL(BusCommand::ZeroHere, c);
+  TEST_ASSERT_EQUAL_size_t(0, encode(BusCommand::ZeroHere, {1}).size());
+  TEST_ASSERT_EQUAL_STRING("zero here", sf::commandName(BusCommand::ZeroHere));
+}
+
 static ModuleStatus sampleStatus() {
   ModuleStatus s;
   s.chipId = 0x00ABCDEF;
@@ -259,6 +278,7 @@ int main() {
   RUN_TEST(test_show_flaps_fits_17_modules_per_message);
   RUN_TEST(test_show_flaps_frames_for_a_line);
   RUN_TEST(test_unplace_and_addresses);
+  RUN_TEST(test_jog_and_zero_here);
   RUN_TEST(test_both_replies_round_trip);
   RUN_TEST(test_reply_rejects_damage_and_mixed_replies);
   RUN_TEST(test_messages_fit_the_slave_timeout);

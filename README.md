@@ -30,8 +30,9 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 **Works so far:**
 - **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
+- **Debugging on the web page:** each module's state, hall sensor and bus counters, *Identify*, test flaps for one module or the whole row, the zero offset in half flaps, jog, and a log of the master's messages.
 
-**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). Still to test: a whole row of 10 modules.
+**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps, then the whole row of 10 (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). Still to test: the web page's debugging tools (added 2026-12-07).
 
 **Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
@@ -78,8 +79,9 @@ On the master, `help` also lists these:
 | `order` | Open the order wizard: every module shows a letter (see [Setting up the row](#setting-up-the-row)) |
 | `order <letters>` | Save the order, the letters from left to right (`-` for a place without a module); `order cancel` closes the wizard |
 | `calibrate-all` | Every module looks for its magnet again |
+| `log [clear]` | The master's recent messages, as in the web page's *Log*; `log clear` empties it |
 | `i2c-read <address> [times]` | Read a module's reply and show its bytes (to find bus problems), e.g. `i2c-read 0x09 4` |
-| `module <position\|chip> <action>` | Control one module from the master. Actions: `calibrate`, `zero <steps>`, `speed <rpm>`, `drive wave\|full`, `reboot`. Example: `module 3 zero 120` |
+| `module <position\|chip> <action>` | Control one module from the master. Actions: `calibrate`, `zero <steps>`, `zero here`, `jog <steps>`, `speed <rpm>`, `drive wave\|full`, `reboot`. Example: `module 3 zero 120`. `jog` and `zero here` work only while the module stands still after finding its magnet |
 
 Settings changed with these commands are saved. The rewrite keeps its settings in a new EEPROM format and doesn't read the current firmware's settings.
 
@@ -90,6 +92,8 @@ Settings changed with these commands are saved. The rewrite keeps its settings i
 4. Check a few characters, e.g. `show A`, `show M`, `show 9`.
 
 On a display, click *Clear* on the web page first, so the master wants the blank flap on every module too: the master sends a module its flap again if it has another one (`jog` and `zero here` it leaves alone). Or set the offset from the master: type it into the module's *Zero* field on the web page, or `module <position> zero <steps>`. The module turns to its flap again. One flap is about 45 steps (2038 steps / 45 flaps).
+
+**On the web page,** click the module's *Tools*. Pick a test flap (e.g. `A`), then use *−½ flap*, *−1*, *+1* and *+½ flap*: after each change the module shows the blank flap for 6 seconds, then the test flap, until the test ends (10 minutes or *End test*). For the procedure above from the master: set *Zero* to 0, show flap 0 (*Show*), then *Jog* until the blank flap is fully shown, and *Zero here*.
 
 On our first two modules the offset came out at about 91 steps (2 flaps): with offset 0, `A` showed `!` and `B` the blank flap. In our row of 10, nine modules work with 91; one needed 68 (1½ flaps): with 91 it showed `3` instead of `2`, with 46 `!` instead of the blank flap. If a module shows the next character, lower its offset; if it shows the character before, raise it. Try half a flap (about 23 steps) first, and check the blank flap and a few characters after each change: a whole flap (about 45 steps) can fix one character and put another one off.
 
@@ -116,7 +120,8 @@ If the WiFi is gone for 5 minutes, the master opens the setup network again; it 
 
 The web page shows what's on the display now, and lets you:
 - show a text or the time, aligned, permanently or for a few seconds, with a preview of the pages
-- see every place of the row and its module, look for modules, set the order, calibrate one module or all, and set a module's zero offset
+- see every place of the row and its module, look for modules, set the order, calibrate one module or all, and set a module's zero offset, drive and speed
+- find problems (see *Debugging* below): identify a module, test flaps, the zero offset in half flaps, jog, and the log
 - change the settings: name, number of modules, flap set (`Ä Ö Ü` or `$ & #`), seconds per page, time zone and time server
 - see the firmware, WiFi and memory, restart, forget the WiFi
 - run console commands
@@ -124,6 +129,23 @@ The web page shows what's on the display now, and lets you:
 **Texts:** `|` starts a new line. A text longer than the display is shown page by page, by default 6 seconds per page. A permanent text is saved and shown again after a restart.
 
 **Time:** by default the time zone is Switzerland's (`CET-1CEST,M3.5.0,M10.5.0/3`), from `ch.pool.ntp.org`. Until the time is known, a clock shows `NO TIME`. A clock with seconds (`%H:%M:%S`) works, but with a gap: a drum only turns forward, and from 9 to 0 it passes 36 of its 45 flaps (blank, A–Z, Ä Ö Ü), about 3.2 seconds at 15 rpm. So every 10 seconds the last digit skips 0, 1 and 2 and shows 3 a little late; once a minute the tens digit takes about 3.6 seconds from 5 to 0. The motor of the last digit also runs every second. (Clean seconds would need drums with only digits for those two modules, for example `0123456789` four times plus `01234`; the firmware doesn't support such a flap set yet.)
+
+**Debugging:** the module table shows, for each module:
+- *Magnet*: `yes` while the magnet is at the hall sensor (read live, also while the motor stands still)
+- *Stalls*: how often the magnet didn't come or the motor missed its flap, since the module's start
+- *Rejected*: messages the module rejected since its start (bad CRC, length or command)
+- *Missed*: polls without an answer since the last scan (*Find modules*); 3 in a row show the module as *doesn't answer*
+- *Last seen*: the module's last answer
+- *Running*: time since the module's start, and the restarts the master noticed since the last scan. It notices a restart when the module's uptime or a counter goes back, so a restart within the module's first minute, without stalls or rejected messages, goes unnoticed.
+- *State* also says when a module runs other firmware than the master.
+
+Flash the modules with the same build as the master. Older module firmware rejects *Jog* and *Zero here* (they count as rejected messages), and reports the magnet only as the motor last saw it while turning.
+
+*Identify* makes that module show `?` for 10 seconds (`!` if it showed `?`), so you can find it on the row. *Tools* opens a row under the module: show a test flap, change the zero offset in half flaps or single steps (see *Setting the zero offset*), jog, *Zero here*, calibrate, restart the module, and its steps per turn and firmware.
+
+*Test the row* shows test flaps on every place of the row: every flap one after the other (2 seconds each by default; the test ends after the last flap), the same flap everywhere, or the last digit of each place's position (0 = leftmost, as in the table). While a test runs, the modules under test are highlighted and a bar shows what runs, with *End test*. A test ends after 10 minutes at the latest, and when the order wizard opens; then the display shows its text again. A module without a position shows the blank flap after its test.
+
+The *Log* lists the master's last 32 messages, newest first: its start and restart reason, WiFi and time, modules found, lost, back, restarted or stalled, rejected messages, and what was changed on the web page (also commands typed into its console). The serial console shows the same lines. The log is kept in memory only, so it starts empty after a restart.
 
 **Firmware update over WiFi:** open http://splitflap-xxxxxx.local/update and upload `.pio/build/rewrite/firmware.bin` (from `pio run -e rewrite`). This updates the master only.
 
@@ -145,7 +167,7 @@ The master's API takes and returns JSON. There's no login (meant for a home netw
 
 | Method | Path | Does |
 |---|---|---|
-| GET | `/api/status` | Everything below in one: name, network, time, firmware, display, modules, and `orderWizard` (open or not) |
+| GET | `/api/status` | Everything below in one: name, network, time, firmware, display, modules, `orderWizard` (open or not), `test` (the running test, or `null`) and `logCount` (log lines since the start; it changes when a line is added) |
 | GET | `/api/display` | What's shown: `line`, `pages`, `page`, `permanent`, `temporary` (with `secondsLeft`) |
 | POST | `/api/display` | Show a text: `text`, `align` (`none`, `left`, `center`, `right`; default `center`), `seconds` (0 = until changed) |
 | POST | `/api/clock` | Show the time: `format` (strftime, default `%H:%M`), `align`, `seconds` |
@@ -153,11 +175,20 @@ The master's API takes and returns JSON. There's no login (meant for a home netw
 | POST | `/api/preview` | Like `/api/display` (add `?kind=clock` for a clock), but only returns the `pages` |
 | GET | `/api/settings` | The settings |
 | PATCH or POST | `/api/settings` | Change settings: `name`, `width`, `flapSet` (`umlauts` or `symbols`), `pageSeconds`, `timezone`, `ntpServer` |
-| GET | `/api/modules` | The master and the modules on the bus: `position`, `address`, `state`, `flap`, `stalls`, `uptimeMinutes`, `missing` (doesn't answer), and `zeroOffset`, `stepsPerRev`, `rpm`, `drive`, `build`, `sameFirmware` (`null` until the master has read them) |
+| GET | `/api/modules` | The master and the modules on the bus: `position`, `address`, `state`, `flap`, `magnet` (at the hall sensor now), `testFlap` (`null` if not under test), `stalls`, `badFrames` (rejected messages), `missedPolls` and `restarts` (since the last scan), `lastSeenSeconds`, `uptimeMinutes`, `missing` (doesn't answer), and `zeroOffset`, `stepsPerRev`, `rpm`, `drive`, `build`, `sameFirmware` (`null` until the master has read them) |
 | POST | `/api/modules/scan` | Look for modules now: `found`, `moved`, `unresolved` (addresses that still give mixed replies), `modules` |
 | PATCH | `/api/modules/{id}` | Change one module: `zeroOffset` (0–4095 steps), `rpm` (1–30), `drive` (`wave` or `full`) |
 | POST | `/api/modules/{id}/calibrate` | Calibrate one module |
 | POST | `/api/modules/{id}/reboot` | Restart one module |
+| POST | `/api/modules/{id}/identify` | The module shows `?` for 10 seconds (`!` if it showed `?`) |
+| POST | `/api/modules/{id}/test` | The module shows a test flap: `flap` (0–44) or `text` (one character), `blankSeconds` (0–60: the blank flap first, default 0), `seconds` (1–600, default 600) |
+| POST | `/api/modules/{id}/jog` | Turn the module `steps` (1–2000) steps forward; only while it stands still after finding its magnet |
+| POST | `/api/modules/{id}/zero-here` | The flap the module shows now becomes the blank one (saves the zero offset); only while it stands still after finding its magnet |
+| POST | `/api/test` | Test the row: `pattern` `flaps` (every flap, `seconds` per flap, 1–60, default 2), `same` (one flap everywhere: `flap` or `text`, `seconds` 1–600, default 600) or `positions` (the last digit of each position, `seconds` 1–600) |
+| POST | `/api/test/stop` | End every test; the display shows its text again |
+| GET | `/api/flaps` | The flap set and the labels of flaps 0–44 |
+| GET | `/api/log` | The master's last 32 log lines: `count` (lines since the start) and `events` (`time` or `null` while the time wasn't known, `uptime` in seconds, `text`), oldest first |
+| POST | `/api/log/clear` | Empty the log |
 | POST | `/api/calibrate` | Calibrate all modules |
 | GET | `/api/order` | The order wizard: `active`, and the `letters` shown (`letter`, `role`, `chipId`, `shown`) |
 | POST | `/api/order/start` | Open the order wizard: every module shows a letter |
@@ -183,6 +214,9 @@ curl http://splitflap-kitchen.local/api/status
 curl -X PATCH http://splitflap-kitchen.local/api/modules/3 -H 'Content-Type: application/json' -d '{"zeroOffset": 120}'
 curl -X POST http://splitflap-kitchen.local/api/order/start
 curl -X POST 'http://splitflap-kitchen.local/api/order?order=CABD'
+curl -X POST http://splitflap-kitchen.local/api/modules/1673F7/test -H 'Content-Type: application/json' -d '{"text": "A", "blankSeconds": 6}'
+curl -X POST http://splitflap-kitchen.local/api/test -H 'Content-Type: application/json' -d '{"pattern": "positions"}'
+curl http://splitflap-kitchen.local/api/log
 ```
 
 ## Wire implementation

@@ -10,6 +10,7 @@
 
 #include "Console.h"
 #include "DisplayEngine.h"
+#include "FlapTest.h"
 #include "Settings.h"
 
 namespace master {
@@ -34,6 +35,13 @@ const sf::DisplaySettings& settings();
 // Applies a JSON patch to the settings (see sf::applySettingsJson), saves and
 // uses them. Returns "" or the problem.
 std::string patchSettings(const std::string& json);
+
+// Test flaps (sf::FlapTest), on top of what the display shows. The order
+// wizard ends them.
+void testModule(uint32_t chipId, uint8_t flap, uint32_t blankMs, uint32_t ms);
+void testRow(const sf::RowTestRequest& request);
+void stopTest();
+const sf::FlapTest& flapTest();
 
 // The master's own place in the row (0 if none is set).
 uint8_t ownPosition();

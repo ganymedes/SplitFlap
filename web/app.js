@@ -42,7 +42,10 @@ function contentText(c) {
 
 // ---- Status ----
 
+let lastStatus = null;
+
 function renderStatus(s) {
+  lastStatus = s;
   $("name").textContent = s.name ? "· " + s.name : "";
   document.title = "SplitFlap" + (s.name ? " " + s.name : "");
 
@@ -60,7 +63,9 @@ function renderStatus(s) {
   $("nowInfo").textContent = info;
 
   renderModules(s.modules, d.width);
+  renderTest(s.test);
   syncOrderPanel(s.orderWizard);
+  if (s.logCount !== logCount) loadLog().catch(() => {});
 
   const sys = [
     ["Network name", s.hostname + ".local"],
@@ -81,6 +86,25 @@ function renderStatus(s) {
 
 // ---- Modules ----
 
+const COLUMNS = 15;           // of the module table
+let flapLabels = [];          // the labels of flaps 0-44, from /api/flaps
+const openTools = new Set();  // chip IDs whose tools row is open
+const toolsRows = new Map();  // chip ID -> its tools row (kept, so its inputs keep their values)
+
+function el(tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function button(text, onclick, className) {
+  const b = el("button", className, text);
+  b.type = "button";
+  b.onclick = onclick;
+  return b;
+}
+
 function cell(tr, content, className) {
   const td = document.createElement("td");
   if (content instanceof Node) td.appendChild(content); else td.textContent = content;
@@ -89,79 +113,360 @@ function cell(tr, content, className) {
   return td;
 }
 
+function flapName(f) {
+  const l = flapLabels[f];
+  return l === undefined ? String(f) : (l === " " ? "blank" : l);
+}
+
+function fillFlapSelect(sel) {
+  const v = sel.value;
+  sel.replaceChildren(...flapLabels.map((l, i) => {
+    const o = el("option", "", i + " · " + flapName(i));
+    o.value = i;
+    return o;
+  }));
+  sel.value = v !== "" && Number(v) < flapLabels.length ? v : (sel.dataset.default || "0");
+}
+
+async function loadFlaps() {
+  flapLabels = (await api("GET", "/api/flaps")).flaps;
+  for (const sel of document.querySelectorAll("select.flapSelect")) fillFlapSelect(sel);
+}
+
+function ago(s) {
+  if (s < 2) return "now";
+  if (s < 120) return s + " s ago";
+  return formatUptime(s) + " ago";
+}
+
+// Sends a change to one module; reports on msgEl.
+async function moduleChange(m, change, msgEl, text) {
+  try {
+    await api("PATCH", "/api/modules/" + m.chipId, change);
+    setMsg(msgEl, text, true);
+  } catch (e) {
+    setMsg(msgEl, e.message, false);
+  }
+  poll();
+}
+
 function moduleRow(m, width, twice) {
   const tr = document.createElement("tr");
-  if (m.missing) tr.className = "missing";
+  const classes = [];
+  if (m.missing) classes.push("missing");
+  if (m.testFlap !== null) classes.push("testing");
+  tr.className = classes.join(" ");
   const notes = [];
   if (m.position === null) notes.push("no position");
   else if (m.position >= width) notes.push("outside the width");
   if (twice) notes.push("position twice");
+  if (m.sameFirmware === false) notes.push("other firmware " + m.build);
+  const master = m.role === "master";
+  const off = m.missing || m.zeroOffset === null;  // can't change its settings now
 
   cell(tr, m.position === null ? "–" : m.position);
-  cell(tr, m.role);
   cell(tr, m.chipId);
-  cell(tr, m.address || "–");
+  cell(tr, master ? "master" : m.address);
   const state = cell(tr, (m.missing ? "doesn't answer" : m.state) + (notes.length ? " · " + notes.join(", ") : ""));
-  if (m.missing || m.state === "stalled" || twice) state.className = "warn";
-  cell(tr, m.flap === null ? "–" : m.flap + " “" + m.flapLabel + "”");
-  cell(tr, m.stepsPerRev ?? "–");
+  if (m.missing || m.state === "stalled" || twice || m.sameFirmware === false) state.className = "warn";
+  let flap = m.flap === null ? "–" : m.flap + " “" + m.flapLabel + "”";
+  if (m.testFlap !== null) flap += " · test";
+  cell(tr, flap);
+  cell(tr, m.magnet ? "yes" : "–", m.magnet ? "ok" : "");
 
-  const zero = document.createElement("input");
+  const zero = el("input", "num");
   zero.type = "number";
   zero.min = 0;
   zero.max = 4095;
   zero.value = m.zeroOffset ?? "";
-  zero.className = "zero";
-  zero.disabled = m.missing || m.zeroOffset === null;
+  zero.disabled = off;
   zero.onchange = async () => {
+    zero.blur();
+    await moduleChange(m, { zeroOffset: Number(zero.value) }, $("modulesMsg"),
+      "Zero offset of " + m.chipId + ": " + zero.value + " steps.");
+  };
+  cell(tr, zero);
+
+  const drive = el("select", "small");
+  for (const v of ["wave", "full"]) {
+    const o = el("option", "", v);
+    o.value = v;
+    drive.appendChild(o);
+  }
+  if (m.drive === null) drive.appendChild(el("option", "", "–"));
+  drive.value = m.drive ?? "–";
+  drive.disabled = off;
+  drive.onchange = async () => {
+    drive.blur();
+    await moduleChange(m, { drive: drive.value }, $("modulesMsg"), "Drive of " + m.chipId + ": " + drive.value + ".");
+  };
+  cell(tr, drive);
+
+  const rpm = el("input", "num small");
+  rpm.type = "number";
+  rpm.min = 1;
+  rpm.max = 30;
+  rpm.value = m.rpm ?? "";
+  rpm.disabled = off;
+  rpm.onchange = async () => {
+    rpm.blur();
+    await moduleChange(m, { rpm: Number(rpm.value) }, $("modulesMsg"), "Speed of " + m.chipId + ": " + rpm.value + " rpm.");
+  };
+  cell(tr, rpm);
+
+  cell(tr, m.stalls, m.stalls ? "warn" : "");
+  cell(tr, master ? "–" : m.badFrames, !master && m.badFrames ? "warn" : "");
+  cell(tr, master ? "–" : m.missedPolls, !master && m.missedPolls ? "warn" : "");
+  cell(tr, master ? "–" : ago(m.lastSeenSeconds), m.missing ? "warn" : "");
+  let running = formatUptime(m.uptimeMinutes * 60);
+  if (m.restarts) running += " · " + m.restarts + (m.restarts === 1 ? " restart" : " restarts");
+  cell(tr, running, m.restarts ? "warn" : "");
+
+  const actions = el("div", "rowactions");
+  const ident = button("Identify", async () => {
     try {
-      await api("PATCH", "/api/modules/" + m.chipId, { zeroOffset: Number(zero.value) });
-      setMsg($("modulesMsg"), "Zero offset of " + m.chipId + ": " + zero.value + " steps.", true);
+      await api("POST", "/api/modules/" + m.chipId + "/identify");
+      setMsg($("modulesMsg"), m.chipId + " shows “?” for 10 seconds (“!” if it showed “?”).", true);
     } catch (e) {
       setMsg($("modulesMsg"), e.message, false);
     }
-    zero.blur();
     poll();
-  };
-  cell(tr, zero);
-  cell(tr, m.stalls);
-  if (m.sameFirmware === null) cell(tr, "–");
-  else cell(tr, m.sameFirmware ? "same" : m.build + " (other)", m.sameFirmware ? "" : "warn");
-
-  const b = document.createElement("button");
-  b.textContent = "Calibrate";
-  b.disabled = m.missing;
-  b.onclick = () => api("POST", "/api/modules/" + m.chipId + "/calibrate")
-    .then(() => setMsg($("modulesMsg"), m.chipId + " looks for its magnet.", true))
-    .catch((e) => setMsg($("modulesMsg"), e.message, false));
-  cell(tr, b);
+  });
+  ident.disabled = m.missing;
+  const open = openTools.has(m.chipId);
+  const tools = button(open ? "Close" : "Tools", () => {
+    if (openTools.has(m.chipId)) openTools.delete(m.chipId); else openTools.add(m.chipId);
+    if (lastStatus) renderModules(lastStatus.modules, lastStatus.display.width, true);
+  });
+  actions.append(ident, tools);
+  cell(tr, actions);
   return tr;
+}
+
+// The tools for one module, in a row under it. Made once per module and kept.
+function makeTools(chip) {
+  const tr = el("tr", "tools");
+  const td = el("td");
+  td.colSpan = COLUMNS;
+  tr.appendChild(td);
+  let current = null;  // the module, as last polled
+  const msg = el("p", "msg");
+  const say = (text, ok) => setMsg(msg, text, ok);
+
+  // Test flap
+  const flapSel = el("select", "flapSelect");
+  flapSel.dataset.default = "1";
+  fillFlapSelect(flapSel);
+  flapSel.onchange = () => flapSel.blur();  // a focused field holds back the table's updates
+  const testFlap = () => Number(flapSel.value);
+  const show = button("Show", async () => {
+    try {
+      await api("POST", "/api/modules/" + chip + "/test", { flap: testFlap() });
+      say("Shows “" + flapName(testFlap()) + "” for 10 minutes, or until End test.", true);
+    } catch (e) {
+      say(e.message, false);
+    }
+    poll();
+  });
+
+  // Zero offset in steps
+  const zeroNow = el("b", "", "–");
+  const facts = el("span", "muted");  // steps per turn, firmware
+  const halfFlap = () => Math.round(((current && current.stepsPerRev) || 2048) / 45 / 2);
+  // The offset sent last, until the module reports it (its next info reply
+  // comes within a few seconds), so quick clicks add up.
+  let sentZero = null;
+  let sentAt = 0;
+  async function changeZero(delta) {
+    if (!current || current.zeroOffset === null) return;
+    const steps = Math.max(0, Math.min(4095, (sentZero ?? current.zeroOffset) + delta));
+    try {
+      await api("PATCH", "/api/modules/" + chip, { zeroOffset: steps });
+      sentZero = steps;
+      sentAt = Date.now();
+      zeroNow.textContent = steps;
+      await api("POST", "/api/modules/" + chip + "/test", { flap: testFlap(), blankSeconds: 6 });
+      say("Zero offset " + steps + " steps: the blank flap for 6 seconds, then “" + flapName(testFlap()) + "”.", true);
+    } catch (e) {
+      say(e.message, false);
+    }
+    poll();
+  }
+  const zeroButtons = [
+    button("−½ flap", () => changeZero(-halfFlap())),
+    button("−1", () => changeZero(-1)),
+    zeroNow,
+    button("+1", () => changeZero(1)),
+    button("+½ flap", () => changeZero(halfFlap())),
+  ];
+
+  // Jog
+  const jogSteps = el("input", "num");
+  jogSteps.type = "number";
+  jogSteps.min = 1;
+  jogSteps.max = 2000;
+  jogSteps.value = 20;
+  const action = (label, path, body, done) => button(label, async () => {
+    try {
+      await api("POST", "/api/modules/" + chip + path, body ? body() : undefined);
+      say(done(), true);
+    } catch (e) {
+      say(e.message, false);
+    }
+    poll();
+  });
+  const jog = action("Jog", "/jog", () => ({ steps: Number(jogSteps.value) }), () => "Turned " + jogSteps.value + " steps.");
+  const zeroHere = action("Zero here", "/zero-here", null, () => "The flap shown now is the blank one; zero offset saved.");
+  const calibrate = action("Calibrate", "/calibrate", null, () => "Looks for its magnet.");
+  const restart = button("Restart module", async () => {
+    if (!confirm("Restart module " + chip + "?")) return;
+    try {
+      await api("POST", "/api/modules/" + chip + "/reboot");
+      say("Restarting.", true);
+    } catch (e) {
+      say(e.message, false);
+    }
+  });
+
+  const line = (label, ...items) => {
+    const d = el("div", "toolline");
+    d.append(el("span", "label", label), ...items);
+    return d;
+  };
+  td.append(
+    line("Test flap", flapSel, show),
+    line("Zero offset", ...zeroButtons,
+      el("span", "muted", "after each change: the blank flap, then the test flap")),
+    line("Jog", jogSteps, el("span", "", "steps"), jog, zeroHere,
+      el("span", "muted", "from scratch: zero offset 0, show flap 0, jog until the blank flap is fully shown, then Zero here")),
+    line("", calibrate, restart, facts),
+    msg,
+  );
+
+  return {
+    tr,
+    update(m) {
+      current = m;
+      if (sentZero !== null && (m.zeroOffset === sentZero || Date.now() - sentAt > 5000)) sentZero = null;
+      zeroNow.textContent = sentZero ?? m.zeroOffset ?? "–";
+      facts.textContent = m.stepsPerRev === null ? "settings not read yet"
+        : m.stepsPerRev + " steps per turn · firmware " + m.build + (m.sameFirmware ? " (same as the master)" : " (other than the master)");
+      for (const b of td.querySelectorAll("button")) b.disabled = m.missing;
+      for (const b of zeroButtons) if (b.tagName === "BUTTON") b.disabled = m.missing || m.zeroOffset === null;
+    },
+  };
+}
+
+function toolsRow(m) {
+  let t = toolsRows.get(m.chipId);
+  if (!t) {
+    t = makeTools(m.chipId);
+    toolsRows.set(m.chipId, t);
+  }
+  t.update(m);
+  return t.tr;
 }
 
 function gapRow(position) {
   const tr = document.createElement("tr");
   cell(tr, position);
   const td = cell(tr, "no module", "gap warn");
-  td.colSpan = 10;
+  td.colSpan = COLUMNS - 1;
   return tr;
 }
 
 // Every place of the row, then the modules without one (or outside the width).
-function renderModules(modules, width) {
+function renderModules(modules, width, force) {
   const tbody = $("modules");
-  if (tbody.contains(document.activeElement)) return;  // don't disturb an edit
+  const focused = document.activeElement;
+  if (!force && tbody.contains(focused) && focused.tagName !== "BUTTON") return;  // don't disturb an edit
   const rows = [];
+  const add = (m, twice) => {
+    rows.push(moduleRow(m, width, twice));
+    if (openTools.has(m.chipId)) rows.push(toolsRow(m));
+  };
   for (let p = 0; p < width; p++) {
     const here = modules.filter((m) => m.position === p);
     const twice = here.filter((m) => !m.missing).length > 1;
     if (!here.length) rows.push(gapRow(p));
-    for (const m of here) rows.push(moduleRow(m, width, twice));
+    for (const m of here) add(m, twice);
   }
   for (const m of modules) {
-    if (m.position === null || m.position >= width) rows.push(moduleRow(m, width, false));
+    if (m.position === null || m.position >= width) add(m, false);
   }
   tbody.replaceChildren(...rows);
 }
+
+// ---- Tests ----
+
+function renderTest(t) {
+  $("testBanner").hidden = !t;
+  if (!t) return;
+  const parts = [];
+  if (t.row === "flaps") parts.push("every flap one by one, now " + t.flap + " “" + t.flapLabel + "”");
+  if (t.row === "same") parts.push("every module shows “" + t.flapLabel + "”");
+  if (t.row === "positions") parts.push("every module shows the last digit of its position");
+  for (const m of t.modules) {
+    parts.push(m.chipId + " shows " + (m.blankNow ? "the blank flap, then " : "") + "“" + m.flapLabel + "”");
+  }
+  $("testText").textContent = "Test: " + parts.join(" · ") + " · " + formatSeconds(t.secondsLeft) + " left";
+}
+
+$("testStop").onclick = async () => {
+  try {
+    await api("POST", "/api/test/stop");
+    setMsg($("modulesMsg"), "Test ended.", true);
+  } catch (e) {
+    setMsg($("modulesMsg"), e.message, false);
+  }
+  poll();
+};
+
+for (const b of document.querySelectorAll("[data-test]")) {
+  b.onclick = async () => {
+    const pattern = b.dataset.test;
+    const body = { pattern };
+    if (pattern === "flaps") body.seconds = Number($("stepSeconds").value) || 2;
+    if (pattern === "same") body.flap = Number($("sameFlap").value);
+    try {
+      await api("POST", "/api/test", body);
+      setMsg($("modulesMsg"), "Test started.", true);
+    } catch (e) {
+      setMsg($("modulesMsg"), e.message, false);
+    }
+    poll();
+  };
+}
+
+// ---- Log ----
+
+let logCount = -1;  // the master's count of log lines, when last loaded
+
+async function loadLog() {
+  const r = await api("GET", "/api/log");
+  logCount = r.count;
+  $("log").replaceChildren(...r.events.reverse().map((e) => {
+    const tr = document.createElement("tr");
+    const t = cell(tr, e.time ? e.time.slice(11) : formatSeconds(e.uptime) + " after start", "muted");
+    if (e.time) t.title = e.time;
+    cell(tr, e.text, /stalled|rejected|restarted|doesn't answer|two modules|two placed|refused/.test(e.text) ? "warn" : "");
+    return tr;
+  }));
+  if (!r.events.length) {
+    const tr = document.createElement("tr");
+    cell(tr, "No messages yet.", "muted");
+    $("log").replaceChildren(tr);
+  }
+}
+
+$("logClear").onclick = async () => {
+  try {
+    await api("POST", "/api/log/clear");
+    await loadLog();
+  } catch (e) {
+    setMsg($("modulesMsg"), e.message, false);
+  }
+};
 
 $("scan").onclick = async () => {
   setMsg($("modulesMsg"), "Looking for modules…", true);
@@ -260,6 +565,10 @@ $("orderCancel").onclick = async () => {
 function formatUptime(s) {
   const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
   return (d ? d + " d " : "") + (d || h ? h + " h " : "") + m + " min";
+}
+
+function formatSeconds(s) {
+  return s < 120 ? s + " s" : formatUptime(s);
 }
 
 async function poll() {
@@ -368,6 +677,7 @@ $("settingsForm").onsubmit = async (ev) => {
   try {
     await api("PATCH", "/api/settings", body);
     setMsg($("settingsMsg"), "Saved.", true);
+    loadFlaps().catch(() => {});  // the flap set may have changed
     poll();
     schedulePreview();
   } catch (e) {
@@ -406,8 +716,10 @@ $("consoleForm").onsubmit = async (ev) => {
 
 poll();
 loadSettings().catch(() => {});
+loadFlaps().catch(() => {});
 setInterval(() => {
   if (document.hidden) return;
   poll();
   if (!settingsLoaded) loadSettings().catch(() => {});
+  if (!flapLabels.length) loadFlaps().catch(() => {});
 }, 2000);

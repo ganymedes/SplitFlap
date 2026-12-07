@@ -154,6 +154,20 @@ void run(sf::BusCommand cmd, const uint8_t* p, size_t n, sf::Out& log) {
       }
       break;
 
+    case sf::BusCommand::Jog:
+      if (!module::jog(sf::getU16(p))) log.println("I2C: jog refused (only while standing still after homing)");
+      break;
+
+    case sf::BusCommand::ZeroHere: {
+      const int32_t offset = module::zeroHere();
+      if (offset < 0) {
+        log.println("I2C: zero here refused (only while standing still after homing)");
+      } else {
+        log.printf("I2C: zero offset %ld (here)\n", static_cast<long>(offset));
+      }
+      break;
+    }
+
     case sf::BusCommand::Unplace:
       if (cfg.address == p[0]) {
         module::setPosition(sf::kNoPosition);
