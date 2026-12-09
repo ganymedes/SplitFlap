@@ -139,15 +139,46 @@ function ago(s) {
   return formatUptime(s) + " ago";
 }
 
-// Sends a change to one module; reports on msgEl.
+// Settings sent to a module (zeroOffset, rpm, drive) until the module reports
+// them, so its row shows the new value meanwhile instead of the old one.
+const sent = new Map();  // chip ID + " " + field -> { value, at }
+const SENT_MS = 8000;    // a module that hasn't reported the value by then didn't take it
+const SETTING_NAMES = { zeroOffset: "zero offset", rpm: "speed", drive: "drive" };
+
+// The value to show: the one sent (pending) or the one the module reports.
+function setting(m, field) {
+  const key = m.chipId + " " + field;
+  const s = sent.get(key);
+  if (s && m[field] === s.value) sent.delete(key);
+  else if (s && Date.now() - s.at > SENT_MS) {
+    sent.delete(key);
+    setMsg($("modulesMsg"), m.chipId + " didn't take the change: its " + SETTING_NAMES[field] + " is still " + m[field] + ".", false);
+  }
+  const p = sent.get(key);
+  return p ? { value: p.value, pending: true } : { value: m[field], pending: false };
+}
+
+// Shows a setting's value in an input or select, in italics while it's pending.
+function showSetting(input, m, field) {
+  const v = setting(m, field);
+  input.value = v.value ?? "";
+  input.classList.toggle("pending", v.pending);
+  input.title = v.pending ? "Sent, waiting for the module to confirm" : "";
+}
+
+// Sends a change of settings to one module; reports on msgEl.
 async function moduleChange(m, change, msgEl, text) {
+  const now = Date.now();
+  for (const [field, value] of Object.entries(change)) sent.set(m.chipId + " " + field, { value, at: now });
   try {
     await api("PATCH", "/api/modules/" + m.chipId, change);
     setMsg(msgEl, text, true);
   } catch (e) {
+    for (const field of Object.keys(change)) sent.delete(m.chipId + " " + field);
     setMsg(msgEl, e.message, false);
   }
-  poll();
+  // The master reads the module 0.2 s after the change
+  setTimeout(poll, 500);
 }
 
 function moduleRow(m, width, twice) {
@@ -178,7 +209,7 @@ function moduleRow(m, width, twice) {
   zero.type = "number";
   zero.min = 0;
   zero.max = 4095;
-  zero.value = m.zeroOffset ?? "";
+  showSetting(zero, m, "zeroOffset");
   zero.disabled = off;
   zero.onchange = async () => {
     zero.blur();
@@ -194,7 +225,8 @@ function moduleRow(m, width, twice) {
     drive.appendChild(o);
   }
   if (m.drive === null) drive.appendChild(el("option", "", "–"));
-  drive.value = m.drive ?? "–";
+  showSetting(drive, m, "drive");
+  if (m.drive === null) drive.value = "–";
   drive.disabled = off;
   drive.onchange = async () => {
     drive.blur();
@@ -206,7 +238,7 @@ function moduleRow(m, width, twice) {
   rpm.type = "number";
   rpm.min = 1;
   rpm.max = 30;
-  rpm.value = m.rpm ?? "";
+  showSetting(rpm, m, "rpm");
   rpm.disabled = off;
   rpm.onchange = async () => {
     rpm.blur();
@@ -273,24 +305,23 @@ function makeTools(chip) {
   const zeroNow = el("b", "", "–");
   const facts = el("span", "muted");  // steps per turn, firmware
   const halfFlap = () => Math.round(((current && current.stepsPerRev) || 2048) / 45 / 2);
-  // The offset sent last, until the module reports it (its next info reply
-  // comes within a few seconds), so quick clicks add up.
-  let sentZero = null;
-  let sentAt = 0;
+  // Starts from the offset sent last (see setting()), so quick clicks add up.
   async function changeZero(delta) {
     if (!current || current.zeroOffset === null) return;
-    const steps = Math.max(0, Math.min(4095, (sentZero ?? current.zeroOffset) + delta));
+    const steps = Math.max(0, Math.min(4095, setting(current, "zeroOffset").value + delta));
+    const key = chip + " zeroOffset";
+    sent.set(key, { value: steps, at: Date.now() });
+    zeroNow.textContent = steps;
+    zeroNow.className = "pending";
     try {
       await api("PATCH", "/api/modules/" + chip, { zeroOffset: steps });
-      sentZero = steps;
-      sentAt = Date.now();
-      zeroNow.textContent = steps;
       await api("POST", "/api/modules/" + chip + "/test", { flap: testFlap(), blankSeconds: 6 });
       say("Zero offset " + steps + " steps: the blank flap for 6 seconds, then “" + flapName(testFlap()) + "”.", true);
     } catch (e) {
+      if (sent.get(key) && sent.get(key).value === steps) sent.delete(key);
       say(e.message, false);
     }
-    poll();
+    setTimeout(poll, 500);
   }
   const zeroButtons = [
     button("−½ flap", () => changeZero(-halfFlap())),
@@ -347,8 +378,9 @@ function makeTools(chip) {
     tr,
     update(m) {
       current = m;
-      if (sentZero !== null && (m.zeroOffset === sentZero || Date.now() - sentAt > 5000)) sentZero = null;
-      zeroNow.textContent = sentZero ?? m.zeroOffset ?? "–";
+      const zero = setting(m, "zeroOffset");
+      zeroNow.textContent = zero.value ?? "–";
+      zeroNow.className = zero.pending ? "pending" : "";
       facts.textContent = m.stepsPerRev === null ? "settings not read yet"
         : m.stepsPerRev + " steps per turn · firmware " + m.build + (m.sameFirmware ? " (same as the master)" : " (other than the master)");
       for (const b of td.querySelectorAll("button")) b.disabled = m.missing;

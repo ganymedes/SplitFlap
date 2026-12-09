@@ -19,12 +19,17 @@ constexpr uint8_t kReadTries = 3;
 constexpr uint8_t kScanRounds = 4;
 constexpr uint8_t kUnplaceFromRound = 2;
 constexpr uint32_t kClockStretchUs = 40000;  // as the old firmware
+// After a settings change: time for the module to take the command and save
+// it in its EEPROM (it can't answer meanwhile), then the master reads it.
+constexpr uint32_t kReadSoonMs = 200;
 
 sf::ModuleTable gTable;
 uint32_t gLastTick = 0;
 uint32_t gLastBroadcast = 0;
 size_t gPollIndex = 0;
 uint8_t gProbeAddress = sf::kI2cAddressMin;
+uint8_t gSoonAddress = 0;  // the module readSoon() asked for, 0: none
+uint32_t gSoonAt = 0;
 
 enum class Reply { None, Ok, Mixed };
 
@@ -106,10 +111,8 @@ void report(uint8_t noticed, const sf::ModuleStatus& st, sf::Out& log) {
   }
 }
 
-void pollNext(WantedFlap wanted, sf::Out& log) {
-  if (gTable.size() == 0) return;
-  if (gPollIndex >= gTable.size()) gPollIndex = 0;
-  const sf::BusModule polled = gTable.modules()[gPollIndex++];
+// A copy: answered() may add a module and move the table.
+void poll(const sf::BusModule polled, WantedFlap wanted, sf::Out& log) {
   sf::ReplyKind kind;
   sf::ModuleStatus reply;
   const Reply r = readReply(polled.address, kind, reply, kReadTries);
@@ -128,6 +131,24 @@ void pollNext(WantedFlap wanted, sf::Out& log) {
   if (now && now->missing() != polled.missing()) {
     log.printf("Bus: module %06X %s\n", static_cast<unsigned>(polled.status.chipId),
                now->missing() ? "doesn't answer any more" : "answers again");
+  }
+}
+
+void pollNext(WantedFlap wanted, sf::Out& log) {
+  if (gTable.size() == 0) return;
+  if (gPollIndex >= gTable.size()) gPollIndex = 0;
+  poll(gTable.modules()[gPollIndex++], wanted, log);
+}
+
+void pollSoon(WantedFlap wanted, sf::Out& log) {
+  if (!gSoonAddress || millis() - gSoonAt < kReadSoonMs) return;
+  const uint8_t address = gSoonAddress;
+  gSoonAddress = 0;
+  for (const sf::BusModule& m : gTable.modules()) {
+    if (m.address == address && !m.missing()) {
+      poll(m, wanted, log);
+      return;
+    }
   }
 }
 
@@ -163,6 +184,7 @@ void begin() {
 }
 
 void update(WantedFlap wanted, sf::Out& log) {
+  pollSoon(wanted, log);
   const uint32_t now = millis();
   if (now - gLastTick < kTickMs) return;
   gLastTick = now;
@@ -175,6 +197,11 @@ void broadcast(const std::vector<uint8_t>& line) {
     sendFrame(sf::kGeneralCallAddress, f.data(), f.size());
   }
   gLastBroadcast = millis();
+}
+
+void readSoon(uint8_t address) {
+  gSoonAddress = address;
+  gSoonAt = millis();
 }
 
 bool send(uint8_t address, sf::BusCommand command, const uint8_t* payload, size_t len) {

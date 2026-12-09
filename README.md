@@ -120,7 +120,7 @@ If the WiFi is gone for 5 minutes, the master opens the setup network again; it 
 
 The web page shows what's on the display now, and lets you:
 - show a text or the time, aligned, permanently or for a few seconds, with a preview of the pages
-- see every place of the row and its module, look for modules, set the order, calibrate one module or all, and set a module's zero offset, drive and speed
+- see every place of the row and its module, look for modules, set the order, calibrate one module or all, and set a module's zero offset, drive and speed (a new value shows in grey italics until the module confirms it, usually within a second; if it doesn't within 8 seconds, the page says so and shows the module's value again)
 - find problems (see *Debugging* below): identify a module, test flaps, the zero offset in half flaps, jog, and the log
 - change the settings: name, number of modules, flap set (`Ä Ö Ü` or `$ & #`), seconds per page, time zone and time server
 - see the firmware, WiFi and memory, restart, forget the WiFi
@@ -160,7 +160,7 @@ The master drives the other modules over the I2C cable. The master board needs t
 
 The order stays saved on the modules. Run the wizard again after you swap or add modules; a module whose letter you leave out loses its position. The wizard closes by itself after 10 minutes.
 
-The master sends the whole line to all modules in one message (general call; up to 17 modules per message). It also reads one module's status every 150 ms and sends a module its flap again if it has another one, for example after it restarted. A module that doesn't answer 3 times in a row shows as *doesn't answer*, a place without a module as *no module*. The master finds a new module by itself within about 20 seconds; *Find modules* (or `scan`) looks at once. If two modules with a position share an address (e.g. one from the other display), *Find modules* makes both forget their position; run the wizard again.
+The master sends the whole line to all modules in one message (general call; up to 17 modules per message). It also reads one module's status every 150 ms (a module whose zero offset, speed or drive was just changed 0.2 s after the change, so the table shows the new value at once) and sends a module its flap again if it has another one, for example after it restarted. A module that doesn't answer 3 times in a row shows as *doesn't answer*, a place without a module as *no module*. The master finds a new module by itself within about 20 seconds; *Find modules* (or `scan`) looks at once. If two modules with a position share an address (e.g. one from the other display), *Find modules* makes both forget their position; run the wizard again.
 
 ### REST API
 The master's API takes and returns JSON. There's no login (meant for a home network), and any web page may call it (CORS). Errors come back as HTTP 400, 404 or 502 with `{"error": "..."}`.

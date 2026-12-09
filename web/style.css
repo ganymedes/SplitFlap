@@ -111,6 +111,7 @@ table.modules th, table.modules td { padding: 5px 4px; font-size: 13px; }
 table.modules th { white-space: normal; vertical-align: bottom; }
 td button, .toolline button, .testline button { padding: 3px 8px; font-size: 13px; }
 td.ok { color: var(--ok); font-weight: 600; }
+.pending { font-style: italic; color: var(--muted); }
 .rowactions { display: flex; gap: 4px; }
 tr.testing td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 tr.tools > td { background: var(--bg); padding: 10px 12px 12px; white-space: normal; }

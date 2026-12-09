@@ -51,7 +51,15 @@ Target master() {
   return t;
 }
 
-bool sendU8(const Target& t, sf::BusCommand cmd, uint8_t v) { return busmaster::send(t.address, cmd, &v, 1); }
+// For a command that changes the module's info (its settings): the master
+// then reads the module soon, so its table has the new values.
+bool sendSetting(const Target& t, sf::BusCommand cmd, const uint8_t* payload, size_t len) {
+  if (!busmaster::send(t.address, cmd, payload, len)) return false;
+  busmaster::readSoon(t.address);
+  return true;
+}
+
+bool sendU8(const Target& t, sf::BusCommand cmd, uint8_t v) { return sendSetting(t, cmd, &v, 1); }
 
 // As the module's last status says: standing still after homing.
 bool standsStill(const Target& t) {
@@ -101,7 +109,7 @@ bool setZeroOffset(const Target& t, uint16_t steps) {
   if (t.isMaster) return module::setZeroOffset(steps);
   uint8_t p[2];
   sf::putU16(p, steps);
-  return busmaster::send(t.address, sf::BusCommand::SetZeroOffset, p, sizeof(p));
+  return sendSetting(t, sf::BusCommand::SetZeroOffset, p, sizeof(p));
 }
 
 bool setSpeed(const Target& t, uint8_t rpm) {
@@ -132,7 +140,7 @@ bool jog(const Target& t, uint16_t steps) {
 
 bool zeroHere(const Target& t) {
   if (t.isMaster) return module::zeroHere() >= 0;
-  return standsStill(t) && busmaster::send(t.address, sf::BusCommand::ZeroHere);
+  return standsStill(t) && sendSetting(t, sf::BusCommand::ZeroHere, nullptr, 0);
 }
 
 void calibrateAll() {

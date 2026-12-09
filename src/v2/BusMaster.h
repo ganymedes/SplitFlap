@@ -34,6 +34,11 @@ void broadcast(const std::vector<uint8_t>& line);
 // all). Returns true if a module took it (general call: at least one).
 bool send(uint8_t address, sf::BusCommand command, const uint8_t* payload = nullptr, size_t len = 0);
 
+// Reads the module at `address` in 0.2 s instead of waiting for its turn
+// (up to 150 ms per module on the bus). After a change to its settings, it
+// sends its info reply on that read, so the table has the new values at once.
+void readSoon(uint8_t address);
+
 struct ScanReport {
   size_t found = 0;                 // modules that answered
   size_t moved = 0;                 // times modules were told to leave a shared address
