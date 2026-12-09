@@ -524,6 +524,31 @@ $("calibrateAll").onclick = async () => {
   }
 };
 
+async function setAllRpm() {
+  const rpm = Number($("allRpm").value);
+  if (!(rpm >= 1 && rpm <= 30)) {
+    setMsg($("modulesMsg"), "The speed must be 1–30 rpm.", false);
+    return;
+  }
+  try {
+    const r = await api("PATCH", "/api/modules", { rpm });
+    const now = Date.now();
+    for (const chip of r.changed) sent.set(chip + " rpm", { value: rpm, at: now });
+    let text = "Speed " + rpm + " rpm on " + r.changed.length + (r.changed.length === 1 ? " module." : " modules.");
+    if (r.failed.length) text += " Didn't take it: " + r.failed.join(", ") + ".";
+    setMsg($("modulesMsg"), text, !r.failed.length);
+  } catch (e) {
+    setMsg($("modulesMsg"), e.message, false);
+  }
+  // The master reads the modules from 0.2 s after the change, one by one
+  poll();
+  setTimeout(poll, 800);
+}
+$("setAllRpm").onclick = setAllRpm;
+$("allRpm").onkeydown = (e) => {
+  if (e.key === "Enter") setAllRpm();
+};
+
 // ---- Order wizard ----
 
 function showOrder(o) {

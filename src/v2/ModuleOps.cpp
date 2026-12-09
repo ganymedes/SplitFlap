@@ -97,6 +97,14 @@ std::string find(const std::string& id, Target& target) {
   return "";
 }
 
+std::vector<Target> all() {
+  std::vector<Target> targets{master()};
+  for (const sf::BusModule& m : busmaster::table().modules()) {
+    if (!m.missing()) targets.push_back(fromBus(m));
+  }
+  return targets;
+}
+
 bool calibrate(const Target& t) {
   if (t.isMaster) {
     module::calibrate();

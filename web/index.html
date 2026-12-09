@@ -74,6 +74,12 @@
       <button type="button" id="scan">Find modules</button>
       <button type="button" id="calibrateAll">Calibrate all</button>
       <button type="button" id="orderStart">Set order</button>
+      <span class="inline allrpm">
+        <span>Speed of all</span>
+        <input type="number" id="allRpm" min="1" max="30" title="1–30 rpm, for the master and every module">
+        <span>rpm</span>
+        <button type="button" id="setAllRpm">Set</button>
+      </span>
     </div>
     <p id="modulesMsg" class="msg"></p>
 

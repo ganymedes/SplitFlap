@@ -421,6 +421,31 @@ void handlePatchModule() {
   sendDone(ok);
 }
 
+// The same speed or drive for the master and every module that answers.
+void handlePatchAllModules() {
+  sf::ModulePatch patch;
+  std::string error = sf::parseModulePatch(body(), patch);
+  if (error.empty() && patch.hasZeroOffset) error = "each module has its own zero offset: change it per module";
+  if (!error.empty()) {
+    sendError(400, error);
+    return;
+  }
+  log().print("Web: all modules");
+  if (patch.hasRpm) log().printf(", %u rpm", patch.rpm);
+  if (patch.hasDrive) log().printf(", drive %s", patch.drive == sf::DriveMode::Full ? "full" : "wave");
+  log().println();
+  JsonDocument doc;
+  JsonArray changed = doc["changed"].to<JsonArray>();
+  JsonArray failed = doc["failed"].to<JsonArray>();
+  for (const ops::Target& t : ops::all()) {
+    bool ok = true;
+    if (patch.hasRpm) ok = ops::setSpeed(t, patch.rpm) && ok;
+    if (patch.hasDrive) ok = ops::setDriveMode(t, patch.drive) && ok;
+    (ok ? changed : failed).add(hex(t.chipId, 6));
+  }
+  sendJson(200, doc);
+}
+
 void handleScan() {
   const busmaster::ScanReport r = busmaster::scan(log());
   log().printf("Web: scan, %u modules found\n", static_cast<unsigned>(r.found));
@@ -528,6 +553,7 @@ void addRoutes() {
   gServer.on("/api/settings", HTTP_PATCH, handlePatchSettings);
   gServer.on("/api/settings", HTTP_POST, handlePatchSettings);
   gServer.on("/api/modules", HTTP_GET, sendModules);
+  gServer.on("/api/modules", HTTP_PATCH, handlePatchAllModules);
   gServer.on("/api/modules/scan", HTTP_POST, handleScan);
   gServer.on(UriBraces("/api/modules/{}"), HTTP_PATCH, handlePatchModule);
   gServer.on(UriBraces("/api/modules/{}/calibrate"), HTTP_POST,

@@ -22,6 +22,9 @@ struct Target {
 // `id` is a position ("3") or a chip ID in hex ("4D2C53"). Returns "" or the problem.
 std::string find(const std::string& id, Target& target);
 
+// The master and every module on the bus that answers.
+std::vector<Target> all();
+
 // Return false if the module didn't take it.
 bool calibrate(const Target& t);
 bool setZeroOffset(const Target& t, uint16_t steps);

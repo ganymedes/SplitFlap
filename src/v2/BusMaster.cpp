@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <Wire.h>
 
+#include <bitset>
+
 #include "Board.h"
 
 namespace busmaster {
@@ -28,8 +30,8 @@ uint32_t gLastTick = 0;
 uint32_t gLastBroadcast = 0;
 size_t gPollIndex = 0;
 uint8_t gProbeAddress = sf::kI2cAddressMin;
-uint8_t gSoonAddress = 0;  // the module readSoon() asked for, 0: none
-uint32_t gSoonAt = 0;
+std::bitset<128> gSoon;  // the addresses readSoon() asked for
+uint32_t gSoonAt = 0;     // when it was asked last
 
 enum class Reply { None, Ok, Mixed };
 
@@ -140,14 +142,17 @@ void pollNext(WantedFlap wanted, sf::Out& log) {
   poll(gTable.modules()[gPollIndex++], wanted, log);
 }
 
+// One module per call, so loop() isn't held up for long.
 void pollSoon(WantedFlap wanted, sf::Out& log) {
-  if (!gSoonAddress || millis() - gSoonAt < kReadSoonMs) return;
-  const uint8_t address = gSoonAddress;
-  gSoonAddress = 0;
-  for (const sf::BusModule& m : gTable.modules()) {
-    if (m.address == address && !m.missing()) {
-      poll(m, wanted, log);
-      return;
+  if (gSoon.none() || millis() - gSoonAt < kReadSoonMs) return;
+  for (size_t a = 0; a < gSoon.size(); a++) {
+    if (!gSoon[a]) continue;
+    gSoon.reset(a);
+    for (const sf::BusModule& m : gTable.modules()) {
+      if (m.address == a && !m.missing()) {
+        poll(m, wanted, log);
+        return;
+      }
     }
   }
 }
@@ -200,7 +205,8 @@ void broadcast(const std::vector<uint8_t>& line) {
 }
 
 void readSoon(uint8_t address) {
-  gSoonAddress = address;
+  if (address >= gSoon.size()) return;
+  gSoon.set(address);
   gSoonAt = millis();
 }
 
@@ -214,6 +220,7 @@ ScanReport scan(sf::Out& log) {
   ScanReport report;
   gTable.clear();
   gPollIndex = 0;
+  gSoon.reset();
   std::vector<uint8_t> mixed;
   for (uint8_t round = 0; round < kScanRounds; round++) {
     mixed.clear();
