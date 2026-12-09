@@ -19,6 +19,11 @@ void stop(sf::Out& log);
 // Call from loop().
 void update(sf::Out& log);
 
+// Call while the web server sends a module the firmware: no bus reads until
+// a moment after the end (busmaster::pause()), while the module finishes and
+// restarts.
+void downloading();
+
 const sf::FirmwareUpdate& state();
 // The name of the update WiFi while it's open, else "".
 std::string networkName();

@@ -57,6 +57,7 @@ uint32_t FirmwareUpdate::update(const ModuleTable& table, uint32_t nowMs) {
       e.result = UpdateResult::Running;
       sent_ = true;
       resent_ = false;
+      retried_ = false;
       busy_ = false;
       sentAt_ = nowMs;
       return e.chipId;
@@ -75,6 +76,13 @@ uint32_t FirmwareUpdate::update(const ModuleTable& table, uint32_t nowMs) {
       // Failed after it had started: the flags are from this attempt
       if (fresh && busy_ && !(m->status.flags & kFlagUpdating)) {
         if (m->status.flags & kFlagUpdateNoWifi) {
+          if (!retried_) {  // seen on hardware: the first try can fail, the next works
+            retried_ = true;
+            resent_ = false;
+            busy_ = false;
+            sentAt_ = nowMs;
+            return e.chipId;
+          }
           finish(UpdateResult::NoWifi);
           continue;
         }

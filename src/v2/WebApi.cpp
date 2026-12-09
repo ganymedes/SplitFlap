@@ -44,10 +44,40 @@ sf::QueryParams queryParams() {
   return q;
 }
 
+// Passes ArduinoJson's output to the client in pieces (it writes a byte at a
+// time), so a reply never has to fit the heap as a whole.
+class ClientWriter {
+ public:
+  explicit ClientWriter(WiFiClient& client) : client_(client) {}
+  ~ClientWriter() { flush(); }
+  size_t write(uint8_t c) {
+    buf_[len_++] = c;
+    if (len_ == sizeof(buf_)) flush();
+    return 1;
+  }
+  size_t write(const uint8_t* s, size_t n) {
+    for (size_t i = 0; i < n; i++) write(s[i]);
+    return n;
+  }
+
+ private:
+  void flush() {
+    // A client that stops reading makes each write wait for its timeout, so
+    // the rest of the reply is dropped after the first piece that fails.
+    if (len_ && ok_) ok_ = client_.write(buf_, len_) == len_;
+    len_ = 0;
+  }
+  WiFiClient& client_;
+  bool ok_ = true;
+  uint8_t buf_[256];
+  size_t len_ = 0;
+};
+
 void sendJson(int code, const JsonDocument& doc) {
-  String out;
+  gServer.setContentLength(measureJson(doc));
+  gServer.send(code, "application/json", "");
+  ClientWriter out(gServer.client());
   serializeJson(doc, out);
-  gServer.send(code, "application/json", out);
 }
 
 void sendError(int code, const std::string& message) {
@@ -490,11 +520,29 @@ void handleUpdateModules() {
 
 // The master's own firmware, as it is in its flash (the modules download it
 // during an update). x-MD5 lets the download check it.
+// GET /firmware.bin: the master's own firmware, for the modules' update.
+// streamFirmware() sends it a piece at a time from update(), so loop() keeps
+// running: the display goes on, and web requests get a short answer at once
+// (the hook in addRoutes()) instead of piling up in memory. One download at
+// a time.
+struct Download {
+  WiFiClient client;
+  uint32_t size = 0;
+  uint32_t sent = 0;
+  uint32_t lastMs = 0;  // when a piece last went out
+};
+std::unique_ptr<Download> gDownload;
+constexpr uint32_t kDownloadStallMs = 10000;
+
 void sendFirmware() {
+  if (gDownload) {
+    sendError(503, "sending the firmware to another module");
+    return;
+  }
   const uint32_t size = ESP.getSketchSize();
   const String md5 = ESP.getSketchMD5();
-  std::unique_ptr<uint32_t[]> buf(new (std::nothrow) uint32_t[256]);  // 1 KB, as flashRead needs words
-  if (!size || !md5.length() || !buf) {
+  std::unique_ptr<Download> d(new (std::nothrow) Download);
+  if (!size || !md5.length() || !d) {
     sendError(500, "can't read the firmware");
     return;
   }
@@ -502,13 +550,40 @@ void sendFirmware() {
   gServer.sendHeader("x-MD5", md5);
   gServer.setContentLength(size);
   gServer.send(200, "application/octet-stream", "");
-  WiFiClient client = gServer.client();
-  for (uint32_t pos = 0; pos < size;) {
-    const uint32_t n = std::min<uint32_t>(1024, size - pos);
-    if (!ESP.flashRead(pos, buf.get(), (n + 3) & ~3u)) break;
-    if (client.write(reinterpret_cast<const uint8_t*>(buf.get()), n) != n) break;
-    pos += n;
+  d->client = gServer.client();
+  d->size = size;
+  d->lastMs = millis();
+  gDownload = std::move(d);
+}
+
+void streamFirmware() {
+  if (!gDownload) return;
+  updates::downloading();
+  Download& d = *gDownload;
+  const uint32_t now = millis();
+  if (d.sent >= d.size) {
+    d.client.flush(2000);  // until the module has it all
+    gDownload.reset();
+    return;
   }
+  if (!d.client.connected() || now - d.lastMs > kDownloadStallMs) {
+    log().printf("Web: the firmware download stopped after %u of %u bytes\n", static_cast<unsigned>(d.sent),
+                 static_cast<unsigned>(d.size));
+    gDownload.reset();
+    return;
+  }
+  uint32_t buf[128];  // flashRead reads whole words
+  const uint32_t left = d.size - d.sent;
+  uint32_t n = std::min<uint32_t>(std::min<uint32_t>(d.client.availableForWrite(), sizeof(buf)), left);
+  if (n < left) n &= ~3u;  // the next piece starts on a word
+  if (n == 0) return;      // wait for the module to take what's on the way
+  if (!ESP.flashRead(d.sent, buf, (n + 3) & ~3u) || d.client.write(reinterpret_cast<const uint8_t*>(buf), n) != n) {
+    log().println("Web: the firmware download failed");
+    gDownload.reset();
+    return;
+  }
+  d.sent += n;
+  d.lastMs = now;
 }
 
 void handleScan() {
@@ -672,6 +747,21 @@ void addRoutes() {
     module::rebootSoon();
   });
 
+  // While a module downloads the firmware, the master has no memory to spare
+  // for other replies (a status reply next to the download ran the heap
+  // out): it answers everything else with a short 503, and the page keeps
+  // its last state meanwhile.
+  gServer.addHook([](const String&, const String& url, WiFiClient* client, ESP8266WebServer::ContentTypeFunction) {
+    if (!gDownload || url == "/firmware.bin" || url == "/api/modules/update/stop") {
+      return ESP8266WebServer::CLIENT_REQUEST_CAN_CONTINUE;
+    }
+    static const char kBody[] = "{\"error\":\"busy: a module is downloading the firmware\"}";
+    client->printf("HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: %u\r\n"
+                   "Connection: close\r\n\r\n%s",
+                   static_cast<unsigned>(sizeof(kBody) - 1), kBody);
+    return ESP8266WebServer::CLIENT_REQUEST_IS_HANDLED;
+  });
+
   gUpdater.setup(&gServer, "/update");  // firmware upload page
   gServer.onNotFound(handleNotFound);
 }
@@ -690,6 +780,9 @@ void begin() {
 
 void stop() { gServer.stop(); }
 
-void update() { gServer.handleClient(); }
+void update() {
+  gServer.handleClient();
+  streamFirmware();
+}
 
 }  // namespace web

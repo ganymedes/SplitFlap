@@ -40,6 +40,11 @@ bool send(uint8_t address, sf::BusCommand command, const uint8_t* payload = null
 // info reply on that read, so the table has the new values at once.
 void readSoon(uint8_t address);
 
+// No reads for `ms` from now. While the master sends a module its firmware,
+// reads fail anyway: the module can't answer while it writes its flash, the
+// bus is unreliable meanwhile, and every failed read holds up loop().
+void pause(uint32_t ms);
+
 struct ScanReport {
   size_t found = 0;                 // modules that answered
   size_t moved = 0;                 // times modules were told to leave a shared address

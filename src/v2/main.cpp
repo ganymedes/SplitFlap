@@ -11,6 +11,7 @@
 #include "BuildInfo.h"
 #include "ConfigStore.h"
 #include "Console.h"
+#include "CrashLog.h"
 #include "Events.h"
 #include "Led.h"
 #include "Master.h"
@@ -50,6 +51,7 @@ void setup() {
   sf::Out& log = events::log();  // serial and the web page's log
   log.printf("SplitFlap firmware rewrite, build %08X (%s, %s)\n", build::id, build::git, build::time);
   log.printf("Started: %s\n", ESP.getResetReason().c_str());
+  crashlog::report(log);
 
   const sf::ConfigStatus configStatus = config::load();
   sf::ModuleConfig& cfg = config::current();

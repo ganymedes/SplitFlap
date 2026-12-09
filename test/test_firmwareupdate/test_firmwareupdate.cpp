@@ -135,14 +135,21 @@ static void test_failures_reported_by_the_module() {
   TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 200));
   t.answered(0x09, S, status(0xA1, sf::kFlagUpdating), 400);
   TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 400));
+  // Couldn't join the WiFi: offered once more
   t.answered(0x09, S, status(0xA1, sf::kFlagUpdateNoWifi), 20000);
-  TEST_ASSERT_EQUAL_UINT32(0xB2, u.update(t, 20000));
+  TEST_ASSERT_EQUAL_UINT32(0xA1, u.update(t, 20000));
+  TEST_ASSERT_EQUAL(UpdateResult::Running, u.entries()[0].result);
+  TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 20100));  // the old answer doesn't count for the new offer
+  t.answered(0x09, S, status(0xA1, sf::kFlagUpdating), 20400);
+  TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 20400));
+  t.answered(0x09, S, status(0xA1, sf::kFlagUpdateNoWifi), 40000);
+  TEST_ASSERT_EQUAL_UINT32(0xB2, u.update(t, 40000));
   TEST_ASSERT_EQUAL(UpdateResult::NoWifi, u.entries()[0].result);
 
   gone(t, 0x0A);  // downloading
-  TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 30000));
-  t.answered(0x0A, S, status(0xB2, sf::kFlagUpdateFailed), 40000);
-  TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 40000));
+  TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 50000));
+  t.answered(0x0A, S, status(0xB2, sf::kFlagUpdateFailed), 60000);
+  TEST_ASSERT_EQUAL_UINT32(0, u.update(t, 60000));
   TEST_ASSERT_EQUAL(UpdateResult::Failed, u.entries()[1].result);
 }
 

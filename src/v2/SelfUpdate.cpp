@@ -5,6 +5,8 @@
 #include <ESP8266httpUpdate.h>
 
 #include "BuildInfo.h"
+#include "ConfigStore.h"
+#include "ModuleBus.h"
 #include "Motor.h"
 
 namespace selfupdate {
@@ -13,6 +15,10 @@ namespace {
 
 enum class Step : uint8_t { Idle, WaitForMotor, Connecting };
 
+// While it downloads and writes its flash, loop() can't prepare I2C replies,
+// and a read would make the module hold the clock line, which stops the
+// whole bus. So it moves to an address nobody reads (the scan stops at 0x77).
+constexpr uint8_t kOffBusAddress = 0x7F;
 constexpr uint32_t kMotorWaitMs = 30000;
 constexpr uint32_t kConnectMs = 20000;
 
@@ -37,6 +43,7 @@ void download(sf::Out& log) {
   log.printf("Update: downloading %s\n", url.c_str());
   WiFiClient client;
   ESPhttpUpdate.rebootOnUpdate(false);
+  bus::setAddress(kOffBusAddress);
   const HTTPUpdateResult r = ESPhttpUpdate.update(client, url);
   if (r == HTTP_UPDATE_OK) {
     log.println("Update: done, restarting");
@@ -45,6 +52,7 @@ void download(sf::Out& log) {
     ESP.restart();
     return;
   }
+  bus::setAddress(config::current().address);
   log.printf("Update: failed (%s)\n", ESPhttpUpdate.getLastErrorString().c_str());
   fail(sf::kFlagUpdateFailed);
 }

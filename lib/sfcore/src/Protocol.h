@@ -11,10 +11,12 @@
 //
 // Size limits: the ESP8266 I2C slave takes at most 32 bytes per transfer, and
 // it drops a transfer that isn't finished 10 ms after its start (twi_timeout_ms
-// in the core). At 25 kHz a byte takes 0.36 ms. So a write is at most
-// kMaxFrameSize bytes (8.3 ms with the address byte), and a reply kReplySize
-// (5.8 ms): during a read the module also holds the clock until its loop()
-// has prepared the reply. All numbers are little endian.
+// in the core). At our 40 kHz a byte takes 0.33 ms (measured on the row of 10:
+// 20 bytes with the address took 6.5 ms; at 25 kHz 10.4 ms, so they never
+// arrived). So a write is at most kMaxFrameSize bytes (7.5 ms with the address
+// byte), and a reply kReplySize (5.2 ms): during a read the module also holds
+// the clock until its loop() has prepared the reply. All numbers are little
+// endian.
 
 #include <stddef.h>
 #include <stdint.h>

@@ -695,8 +695,10 @@ async function poll() {
   try {
     renderStatus(await api("GET", "/api/status"));
   } catch (e) {
-    $("conn").textContent = "no connection";
-    $("conn").className = "pill bad";
+    // While a module downloads the firmware, the master answers "busy: ...".
+    const busy = String(e.message).startsWith("busy");
+    $("conn").textContent = busy ? "a module downloads the firmware" : "no connection";
+    $("conn").className = busy ? "pill" : "pill bad";
   }
 }
 

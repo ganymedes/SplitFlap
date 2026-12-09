@@ -17,6 +17,7 @@ sf::FirmwareUpdate gUpdate;
 sf::UpdateOffer gOffer;
 bool gNetworkOpen = false;
 std::vector<sf::UpdateResult> gReported;  // the results already in the log
+constexpr uint32_t kPauseAfterDownloadMs = 5000;
 
 void openNetwork() {
   const std::string name = sf::updateNetworkName(gOffer.networkId);
@@ -75,8 +76,8 @@ std::string start(sf::Out& log) {
     return "couldn't open the update WiFi";
   }
   gReported.assign(n, sf::UpdateResult::Waiting);
-  log.printf("Update: %u modules get build %08X, one after the other (WiFi %s)\n", static_cast<unsigned>(n),
-             static_cast<unsigned>(build::id), sf::updateNetworkName(gOffer.networkId).c_str());
+  log.printf("Update: %u module%s to build %08X, one after the other (WiFi %s)\n", static_cast<unsigned>(n),
+             n == 1 ? "" : "s", static_cast<unsigned>(build::id), sf::updateNetworkName(gOffer.networkId).c_str());
   return "";
 }
 
@@ -109,6 +110,8 @@ void update(sf::Out& log) {
   busmaster::readSoon(m->address);
   log.printf("Update: offered the firmware to module %06X\n", static_cast<unsigned>(chip));
 }
+
+void downloading() { busmaster::pause(kPauseAfterDownloadMs); }
 
 const sf::FirmwareUpdate& state() { return gUpdate; }
 

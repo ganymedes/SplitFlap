@@ -26,6 +26,9 @@ constexpr uint8_t kLed = D4;  // GPIO2, onboard LED, lights when low
 // The firmware measures the real value between two passes of the magnet.
 constexpr uint16_t kNominalStepsPerRev = 2038;
 
-constexpr uint32_t kI2cClock = 25000;  // Hz, as the old firmware: the bus runs through all modules
+// Hz. The old firmware uses 25 kHz, but there a byte takes about 0.55 ms
+// (measured), so a module's 10 ms limit for a message (Protocol.h) leaves
+// room for 16 bytes at most with the address. At 40 kHz a byte takes 0.33 ms.
+constexpr uint32_t kI2cClock = 40000;
 
 }  // namespace board

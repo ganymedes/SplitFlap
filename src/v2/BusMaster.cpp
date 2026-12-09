@@ -32,6 +32,13 @@ size_t gPollIndex = 0;
 uint8_t gProbeAddress = sf::kI2cAddressMin;
 std::bitset<128> gSoon;  // the addresses readSoon() asked for
 uint32_t gSoonAt = 0;     // when it was asked last
+uint32_t gPausedUntil = 0;  // pause()
+bool gPaused = false;
+
+bool paused() {
+  if (gPaused && static_cast<int32_t>(gPausedUntil - millis()) <= 0) gPaused = false;
+  return gPaused;
+}
 
 enum class Reply { None, Ok, Mixed };
 
@@ -189,6 +196,7 @@ void begin() {
 }
 
 void update(WantedFlap wanted, sf::Out& log) {
+  if (paused()) return;
   pollSoon(wanted, log);
   const uint32_t now = millis();
   if (now - gLastTick < kTickMs) return;
@@ -208,6 +216,11 @@ void readSoon(uint8_t address) {
   if (address >= gSoon.size()) return;
   gSoon.set(address);
   gSoonAt = millis();
+}
+
+void pause(uint32_t ms) {
+  gPausedUntil = millis() + ms;
+  gPaused = true;
 }
 
 bool send(uint8_t address, sf::BusCommand command, const uint8_t* payload, size_t len) {

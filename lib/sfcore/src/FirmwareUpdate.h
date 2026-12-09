@@ -74,7 +74,8 @@ class FirmwareUpdate {
   uint32_t build_ = 0;
   // The module at its turn
   bool sent_ = false;
-  bool resent_ = false;
+  bool resent_ = false;   // sent the offer again: the module didn't take it
+  bool retried_ = false;  // offered again: the module couldn't join the WiFi
   uint32_t sentAt_ = 0;
   bool busy_ = false;  // showed kFlagUpdating, or stopped answering
 };
