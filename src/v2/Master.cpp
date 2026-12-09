@@ -11,6 +11,7 @@
 #include "Network.h"
 #include "OrderWizard.h"
 #include "SettingsStore.h"
+#include "UpdateModules.h"
 #include "WebApi.h"
 
 namespace master {
@@ -175,6 +176,7 @@ void update(sf::Out& log) {
   }
   busmaster::update(wizard::active() ? nullptr : wantedFlap, log);
   wizard::update(log);
+  updates::update(log);
 }
 
 void resendLine() { output(network::portalActive() ? setupLine() : gEngine.line()); }

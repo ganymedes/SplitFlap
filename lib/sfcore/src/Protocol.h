@@ -19,6 +19,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <string>
 #include <vector>
 
 #include "ModuleConfig.h"
@@ -57,9 +58,30 @@ enum class BusCommand : uint8_t {
                           // a temporary address (two placed modules answered at one address)
   Jog = 0x0C,             // [steps u16]: turn that many steps forward (to find the zero offset)
   ZeroHere = 0x0D,        // []: the position now becomes the blank flap (saves the zero offset)
+  UpdateFirmware = 0x0E,  // [UpdateOffer]: join the master's update WiFi and download its firmware
 };
 
 const char* commandName(BusCommand command);
+
+// The payload of UpdateFirmware: the master's update WiFi (it opens it for
+// the update, see FirmwareUpdate.h) and the build the module will get. The
+// module downloads http://<the WiFi's gateway>/firmware.bin.
+constexpr size_t kUpdatePasswordLength = 8;  // WPA2 needs at least 8
+struct UpdateOffer {
+  uint32_t buildId = 0;  // the master's build
+  uint32_t networkId = 0;  // the WiFi's name is updateNetworkName(networkId) (24 bits)
+  uint8_t channel = 0;     // the WiFi's channel (the master's), 0: unknown
+  char password[kUpdatePasswordLength + 1] = {};  // letters a-z and digits
+};
+constexpr size_t kUpdateOfferSize = 4 + 3 + 1 + kUpdatePasswordLength;
+static_assert(1 + kUpdateOfferSize + 2 <= kMaxFrameSize, "an offer must fit one message");
+
+// Fills `out` (kUpdateOfferSize bytes).
+void encodeUpdateOffer(const UpdateOffer& offer, uint8_t* out);
+// Checks the password's characters too.
+bool decodeUpdateOffer(const uint8_t* payload, size_t len, UpdateOffer& offer);
+// "SplitFlap-update-4D2C53"
+std::string updateNetworkName(uint32_t networkId);
 
 // Most flaps one ShowFlaps message can carry.
 constexpr size_t kMaxFlapsPerFrame = kMaxFrameSize - 1 - 2 - 2;  // command, first, count, CRC
@@ -100,6 +122,9 @@ constexpr uint8_t kUnknownFlap = 0xFF;
 constexpr uint8_t kFlagHomed = 0x01;       // the motor knows its position
 constexpr uint8_t kFlagHallActive = 0x02;  // the magnet is at the sensor now
 constexpr uint8_t kFlagMaster = 0x04;      // this module is the master
+constexpr uint8_t kFlagUpdating = 0x08;    // took an UpdateFirmware offer; doesn't answer while it downloads
+constexpr uint8_t kFlagUpdateNoWifi = 0x10;  // its last update couldn't join the master's update WiFi
+constexpr uint8_t kFlagUpdateFailed = 0x20;  // its last update failed (download or flashing)
 
 // What the master knows about a module, from its two kinds of reply.
 struct ModuleStatus {

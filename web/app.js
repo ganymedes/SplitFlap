@@ -64,6 +64,7 @@ function renderStatus(s) {
 
   renderModules(s.modules, d.width);
   renderTest(s.test);
+  renderUpdate(s.update);
   syncOrderPanel(s.orderWizard);
   if (s.logCount !== logCount) loadLog().catch(() => {});
 
@@ -198,8 +199,12 @@ function moduleRow(m, width, twice) {
   cell(tr, m.position === null ? "–" : m.position);
   cell(tr, m.chipId);
   cell(tr, master ? "master" : m.address);
-  const state = cell(tr, (m.missing ? "doesn't answer" : m.state) + (notes.length ? " · " + notes.join(", ") : ""));
-  if (m.missing || m.state === "stalled" || twice || m.sameFirmware === false) state.className = "warn";
+  // While it downloads its new firmware, a module doesn't answer
+  const upd = lastStatus && lastStatus.update;
+  const updating = m.updating || (upd && upd.running && upd.modules.some((u) => u.chipId === m.chipId && u.result === "running"));
+  const state = cell(tr, updating ? "updating its firmware" + (notes.length ? " · " + notes.join(", ") : "")
+    : (m.missing ? "doesn't answer" : m.state) + (notes.length ? " · " + notes.join(", ") : ""));
+  if (!updating && (m.missing || m.state === "stalled" || twice || m.sameFirmware === false)) state.className = "warn";
   let flap = m.flap === null ? "–" : m.flap + " “" + m.flapLabel + "”";
   if (m.testFlap !== null) flap += " · test";
   cell(tr, flap);
@@ -443,6 +448,64 @@ function renderTest(t) {
   }
   $("testText").textContent = "Test: " + parts.join(" · ") + " · " + formatSeconds(t.secondsLeft) + " left";
 }
+
+// ---- Firmware update of the modules ----
+
+const UPDATE_TEXT = {
+  waiting: "waiting",
+  running: "updating…",
+  updated: "updated",
+  "old firmware": "too old to update itself: flash it once over USB",
+  "no wifi": "couldn't join the master's update WiFi",
+  failed: "failed",
+  "no answer": "doesn't answer",
+  stopped: "stopped",
+};
+let updateClosed = false;  // the banner of a finished update was closed
+
+function renderUpdate(u) {
+  if (u && u.running) updateClosed = false;
+  $("updateBanner").hidden = !u || updateClosed;
+  if (!u) return;
+  const done = u.modules.filter((m) => !["waiting", "running"].includes(m.result)).length;
+  const head = u.running
+    ? "Updating the modules to build " + u.build + ": " + done + " of " + u.modules.length + " done · "
+    : "Update to build " + u.build + " finished · ";
+  $("updateText").textContent = head + u.modules.map((m) => m.chipId + " " + UPDATE_TEXT[m.result]).join(" · ");
+  $("updateStop").hidden = !u.running;
+  $("updateClose").hidden = u.running;
+}
+
+$("updateModules").onclick = async () => {
+  const other = lastStatus ? lastStatus.modules.filter((m) => m.sameFirmware === false && !m.missing).length : 0;
+  if (!other) {
+    setMsg($("modulesMsg"), "Every module that answers runs the master's firmware already.", true);
+    return;
+  }
+  if (!confirm("Give the master's firmware to " + other + (other === 1 ? " module" : " modules") +
+      " over WiFi? One after the other, about half a minute each; meanwhile that module's flap stays where it is.")) return;
+  try {
+    await api("POST", "/api/modules/update");
+    setMsg($("modulesMsg"), "", true);
+  } catch (e) {
+    setMsg($("modulesMsg"), e.message, false);
+  }
+  poll();
+};
+
+$("updateStop").onclick = async () => {
+  try {
+    await api("POST", "/api/modules/update/stop");
+  } catch (e) {
+    setMsg($("modulesMsg"), e.message, false);
+  }
+  poll();
+};
+
+$("updateClose").onclick = () => {
+  updateClosed = true;
+  $("updateBanner").hidden = true;
+};
 
 $("testStop").onclick = async () => {
   try {

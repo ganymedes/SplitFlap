@@ -5,6 +5,10 @@
 #include <ESP8266WebServer.h>
 #include <uri/UriBraces.h>
 
+#include <algorithm>
+#include <memory>
+#include <new>
+
 #include "BuildInfo.h"
 #include "BusMaster.h"
 #include "Events.h"
@@ -15,6 +19,7 @@
 #include "Network.h"
 #include "OrderWizard.h"
 #include "Settings.h"
+#include "UpdateModules.h"
 #include "WebAssets.h"
 
 namespace web {
@@ -114,6 +119,7 @@ void addModules(JsonArray a) {
     }
     m["homed"] = (s.flags & sf::kFlagHomed) != 0;
     m["magnet"] = (s.flags & sf::kFlagHallActive) != 0;
+    m["updating"] = (s.flags & sf::kFlagUpdating) != 0;
     const uint8_t test = master::flapTest().flapFor(s.chipId, s.position);
     if (test == sf::kUnknownFlap) {
       m["testFlap"] = nullptr;
@@ -176,6 +182,30 @@ void addOrder(JsonObject o) {
   }
 }
 
+// The last firmware update of the modules (null before the first).
+void addUpdate(JsonVariant v) {
+  const sf::FirmwareUpdate& u = updates::state();
+  if (u.entries().empty()) {
+    v.set(nullptr);
+    return;
+  }
+  JsonObject o = v.to<JsonObject>();
+  o["running"] = u.running();
+  o["build"] = hex(u.buildId(), 8);
+  const std::string net = updates::networkName();
+  if (net.empty()) {
+    o["network"] = nullptr;
+  } else {
+    o["network"] = net;
+  }
+  JsonArray a = o["modules"].to<JsonArray>();
+  for (const sf::UpdateEntry& e : u.entries()) {
+    JsonObject m = a.add<JsonObject>();
+    m["chipId"] = hex(e.chipId, 6);
+    m["result"] = sf::updateResultName(e.result);
+  }
+}
+
 void handleStatus() {
   JsonDocument doc;
   const sf::DisplaySettings& st = master::settings();
@@ -214,6 +244,7 @@ void handleStatus() {
   } else {
     doc["test"] = nullptr;
   }
+  addUpdate(doc["update"]);
   doc["logCount"] = events::entries().total();
   sendJson(200, doc);
 }
@@ -446,6 +477,40 @@ void handlePatchAllModules() {
   sendJson(200, doc);
 }
 
+void handleUpdateModules() {
+  const std::string error = updates::start(log());
+  if (!error.empty()) {
+    sendError(409, error);
+    return;
+  }
+  JsonDocument doc;
+  addUpdate(doc.to<JsonVariant>());
+  sendJson(200, doc);
+}
+
+// The master's own firmware, as it is in its flash (the modules download it
+// during an update). x-MD5 lets the download check it.
+void sendFirmware() {
+  const uint32_t size = ESP.getSketchSize();
+  const String md5 = ESP.getSketchMD5();
+  std::unique_ptr<uint32_t[]> buf(new (std::nothrow) uint32_t[256]);  // 1 KB, as flashRead needs words
+  if (!size || !md5.length() || !buf) {
+    sendError(500, "can't read the firmware");
+    return;
+  }
+  log().printf("Web: sending the firmware to %s\n", gServer.client().remoteIP().toString().c_str());
+  gServer.sendHeader("x-MD5", md5);
+  gServer.setContentLength(size);
+  gServer.send(200, "application/octet-stream", "");
+  WiFiClient client = gServer.client();
+  for (uint32_t pos = 0; pos < size;) {
+    const uint32_t n = std::min<uint32_t>(1024, size - pos);
+    if (!ESP.flashRead(pos, buf.get(), (n + 3) & ~3u)) break;
+    if (client.write(reinterpret_cast<const uint8_t*>(buf.get()), n) != n) break;
+    pos += n;
+  }
+}
+
 void handleScan() {
   const busmaster::ScanReport r = busmaster::scan(log());
   log().printf("Web: scan, %u modules found\n", static_cast<unsigned>(r.found));
@@ -555,6 +620,12 @@ void addRoutes() {
   gServer.on("/api/modules", HTTP_GET, sendModules);
   gServer.on("/api/modules", HTTP_PATCH, handlePatchAllModules);
   gServer.on("/api/modules/scan", HTTP_POST, handleScan);
+  gServer.on("/api/modules/update", HTTP_POST, handleUpdateModules);
+  gServer.on("/api/modules/update/stop", HTTP_POST, [] {
+    updates::stop(log());
+    gServer.send(204);
+  });
+  gServer.on("/firmware.bin", HTTP_GET, sendFirmware);
   gServer.on(UriBraces("/api/modules/{}"), HTTP_PATCH, handlePatchModule);
   gServer.on(UriBraces("/api/modules/{}/calibrate"), HTTP_POST,
              [] { handleModuleAction(ops::calibrate, "calibrate"); });

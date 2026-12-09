@@ -10,6 +10,7 @@
 #include "FlapSet.h"
 #include "Module.h"
 #include "Protocol.h"
+#include "SelfUpdate.h"
 
 namespace bus {
 
@@ -164,6 +165,16 @@ void run(sf::BusCommand cmd, const uint8_t* p, size_t n, sf::Out& log) {
         log.println("I2C: zero here refused (only while standing still after homing)");
       } else {
         log.printf("I2C: zero offset %ld (here)\n", static_cast<long>(offset));
+      }
+      break;
+    }
+
+    case sf::BusCommand::UpdateFirmware: {
+      sf::UpdateOffer offer;
+      if (sf::decodeUpdateOffer(p, n, offer)) {
+        selfupdate::start(offer, log);
+      } else {
+        countBad();
       }
       break;
     }

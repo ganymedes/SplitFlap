@@ -23,7 +23,7 @@ ESP8266 (Wemos D1 Mini) firmware for split-flap display modules, built with Plat
 
 - `src/`, `include/`: the current firmware (C++ / Arduino framework), env `d1_mini`. Its sources are `src/` without `src/v2/`.
 - `src/v2/`: the firmware rewrite (work in progress, README *Firmware rewrite*), env `rewrite`. It is planned in phases; it replaces the current firmware once it can do everything that one does.
-- `lib/sfcore/`: the rewrite's hardware-independent logic (namespace `sf`): character set, layout, console, EEPROM config format, I2C protocol, display engine, settings, API request parsing, the master's module table, the order wizard's parsing, the status LED patterns, the test flaps and the event log. It must not include Arduino headers (ArduinoJson is fine), so it builds for the ESP8266 and for the unit tests on the computer.
+- `lib/sfcore/`: the rewrite's hardware-independent logic (namespace `sf`): character set, layout, console, EEPROM config format, I2C protocol, display engine, settings, API request parsing, the master's module table, the order wizard's parsing, the status LED patterns, the test flaps, the event log and the planner for updating the modules' firmware. It must not include Arduino headers (ArduinoJson is fine), so it builds for the ESP8266 and for the unit tests on the computer.
 - `web/`: the rewrite's web page (plain HTML, CSS, JavaScript). `tools/embed_web.py` gzips it into `src/v2/WebAssets.cpp` before every `rewrite` build, so it ships inside the firmware.
 - `test/`: unit tests for `lib/sfcore` (Unity), one folder per test suite, shared helpers in `test/SfTestHelpers.h`
 - `data/`: the current firmware's web frontend, uploaded to the LittleFS filesystem

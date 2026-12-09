@@ -6,6 +6,7 @@
 #include "ConfigStore.h"
 #include "ModuleBus.h"
 #include "Motor.h"
+#include "SelfUpdate.h"
 #include "Settings.h"
 
 namespace module {
@@ -48,6 +49,7 @@ void begin(sf::Out& log) {
 void update(sf::Out& log) {
   motor::update(log);
   if (gBusOn) bus::update(log);
+  selfupdate::update(log);
   if (gRebootAt && static_cast<int32_t>(millis() - gRebootAt) >= 0) {
     Serial.flush();
     ESP.restart();
@@ -56,13 +58,17 @@ void update(sf::Out& log) {
 
 bool isMaster() { return config::current().role == sf::Role::Master; }
 
-bool showFlap(uint8_t flap) { return motor::showFlap(flap); }
+// While it updates its firmware, the motor stays still.
+bool showFlap(uint8_t flap) { return !selfupdate::active() && motor::showFlap(flap); }
 
-void calibrate() { motor::calibrate(); }
+void calibrate() {
+  if (!selfupdate::active()) motor::calibrate();
+}
 
-bool jog(uint16_t steps) { return steps <= sf::kMaxJogSteps && motor::jog(steps); }
+bool jog(uint16_t steps) { return !selfupdate::active() && steps <= sf::kMaxJogSteps && motor::jog(steps); }
 
 int32_t zeroHere() {
+  if (selfupdate::active()) return -1;
   const int32_t offset = motor::zeroHere();
   if (offset < 0) return -1;
   config::current().zeroOffset = static_cast<uint16_t>(offset);
@@ -142,7 +148,7 @@ sf::ModuleStatus status() {
   st.driveMode = static_cast<uint8_t>(cfg.driveMode);
   // The sensor now: the motor only reads it while it turns
   st.flags = (m.homed ? sf::kFlagHomed : 0) | (motor::hallNow() ? sf::kFlagHallActive : 0) |
-             (cfg.role == sf::Role::Master ? sf::kFlagMaster : 0);
+             (cfg.role == sf::Role::Master ? sf::kFlagMaster : 0) | selfupdate::flags();
   const uint32_t minutes = millis() / 60000;
   st.uptimeMinutes = static_cast<uint16_t>(minutes > 0xFFFF ? 0xFFFF : minutes);
   st.badFrames = bus::badFrames();

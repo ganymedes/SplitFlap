@@ -1,3 +1,4 @@
+#include <string.h>
 #include <unity.h>
 
 #include <vector>
@@ -179,6 +180,38 @@ static void test_jog_and_zero_here() {
   TEST_ASSERT_EQUAL_STRING("zero here", sf::commandName(BusCommand::ZeroHere));
 }
 
+static void test_update_offer() {
+  sf::UpdateOffer o;
+  o.buildId = 0x0AD7F8D0;
+  o.networkId = 0x4D2C53;
+  o.channel = 6;
+  memcpy(o.password, "k3x9q0za", 9);
+  uint8_t payload[sf::kUpdateOfferSize];
+  sf::encodeUpdateOffer(o, payload);
+  std::vector<uint8_t> f = encode(BusCommand::UpdateFirmware,
+                                  std::vector<uint8_t>(payload, payload + sizeof(payload)));
+  TEST_ASSERT_EQUAL_size_t(1 + sf::kUpdateOfferSize + 2, f.size());
+  TEST_ASSERT_TRUE(f.size() <= sf::kMaxFrameSize);
+  BusCommand c;
+  const uint8_t* p;
+  size_t n;
+  TEST_ASSERT_TRUE(sf::decodeCommand(f.data(), f.size(), c, p, n));
+  TEST_ASSERT_EQUAL(BusCommand::UpdateFirmware, c);
+  sf::UpdateOffer back;
+  TEST_ASSERT_TRUE(sf::decodeUpdateOffer(p, n, back));
+  TEST_ASSERT_EQUAL_UINT32(0x0AD7F8D0, back.buildId);
+  TEST_ASSERT_EQUAL_UINT32(0x4D2C53, back.networkId);
+  TEST_ASSERT_EQUAL_UINT8(6, back.channel);
+  TEST_ASSERT_EQUAL_STRING("k3x9q0za", back.password);
+  TEST_ASSERT_EQUAL_STRING("SplitFlap-update-4D2C53", sf::updateNetworkName(back.networkId).c_str());
+  TEST_ASSERT_EQUAL_STRING("update firmware", sf::commandName(BusCommand::UpdateFirmware));
+
+  payload[10] = 'K';  // only a-z and 0-9
+  TEST_ASSERT_FALSE(sf::decodeUpdateOffer(payload, sizeof(payload), back));
+  TEST_ASSERT_FALSE(sf::decodeUpdateOffer(payload, sizeof(payload) - 1, back));
+  TEST_ASSERT_EQUAL_size_t(0, encode(BusCommand::UpdateFirmware, {1, 2, 3}).size());
+}
+
 static ModuleStatus sampleStatus() {
   ModuleStatus s;
   s.chipId = 0x00ABCDEF;
@@ -279,6 +312,7 @@ int main() {
   RUN_TEST(test_show_flaps_frames_for_a_line);
   RUN_TEST(test_unplace_and_addresses);
   RUN_TEST(test_jog_and_zero_here);
+  RUN_TEST(test_update_offer);
   RUN_TEST(test_both_replies_round_trip);
   RUN_TEST(test_reply_rejects_damage_and_mixed_replies);
   RUN_TEST(test_messages_fit_the_slave_timeout);

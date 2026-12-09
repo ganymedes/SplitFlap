@@ -15,6 +15,7 @@
 #include "Network.h"
 #include "OrderWizard.h"
 #include "Settings.h"
+#include "UpdateModules.h"
 
 namespace {
 
@@ -201,6 +202,23 @@ void addMasterCommands(sf::Console& console) {
                  ops::calibrateAll();
                  out.println("All modules look for their magnet");
                  return true;
+               }});
+
+  console.add({"update-modules", "[stop]",
+               "Give every module the master's firmware over WiFi, one after the other (see the log)", 0, 1, true,
+               [](const sf::Args& a, sf::Out& out) {
+                 if (a.count() == 1) {
+                   if (!isWord(a[0], "stop")) {
+                     out.println("Usage: update-modules [stop]");
+                     return false;
+                   }
+                   updates::stop(events::log());
+                   return true;
+                 }
+                 const std::string error = updates::start(events::log());
+                 if (error.empty()) return true;
+                 out.printf("Can't update: %s\n", error.c_str());
+                 return false;
                }});
 
   console.add({"module", "<position|chip> calibrate|zero <steps>|zero here|jog <steps>|speed <rpm>|drive wave|full|reboot",

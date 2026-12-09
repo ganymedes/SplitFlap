@@ -1,5 +1,7 @@
 #include "Protocol.h"
 
+#include <stdio.h>
+
 #include "Crc.h"
 
 namespace sf {
@@ -10,7 +12,7 @@ constexpr size_t kCrcSize = 2;
 
 bool knownCommand(uint8_t c) {
   return c >= static_cast<uint8_t>(BusCommand::ShowFlap) &&
-         c <= static_cast<uint8_t>(BusCommand::ZeroHere);
+         c <= static_cast<uint8_t>(BusCommand::UpdateFirmware);
 }
 
 }  // namespace
@@ -30,6 +32,7 @@ const char* commandName(BusCommand command) {
     case BusCommand::Unplace: return "unplace";
     case BusCommand::Jog: return "jog";
     case BusCommand::ZeroHere: return "zero here";
+    case BusCommand::UpdateFirmware: return "update firmware";
   }
   return "?";
 }
@@ -49,6 +52,7 @@ bool payloadOk(BusCommand command, const uint8_t* payload, size_t len) {
     case BusCommand::Unplace: return len == 1;
     case BusCommand::Jog: return len == 2;
     case BusCommand::ZeroHere: return len == 0;
+    case BusCommand::UpdateFirmware: return len == kUpdateOfferSize;
   }
   return false;
 }
@@ -185,6 +189,37 @@ bool decodeReply(const uint8_t* in, size_t len, ReplyKind& kind, ModuleStatus& s
     s.driveMode = in[12] & 0x80 ? 1 : 0;
   }
   return true;
+}
+
+void encodeUpdateOffer(const UpdateOffer& offer, uint8_t* out) {
+  putU32(out, offer.buildId);
+  out[4] = static_cast<uint8_t>(offer.networkId);
+  out[5] = static_cast<uint8_t>(offer.networkId >> 8);
+  out[6] = static_cast<uint8_t>(offer.networkId >> 16);
+  out[7] = offer.channel;
+  for (size_t i = 0; i < kUpdatePasswordLength; i++) out[8 + i] = static_cast<uint8_t>(offer.password[i]);
+}
+
+bool decodeUpdateOffer(const uint8_t* p, size_t len, UpdateOffer& offer) {
+  if (len != kUpdateOfferSize) return false;
+  UpdateOffer o;
+  o.buildId = getU32(p);
+  o.networkId = static_cast<uint32_t>(p[4]) | static_cast<uint32_t>(p[5]) << 8 | static_cast<uint32_t>(p[6]) << 16;
+  o.channel = p[7];
+  for (size_t i = 0; i < kUpdatePasswordLength; i++) {
+    const char c = static_cast<char>(p[8 + i]);
+    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return false;
+    o.password[i] = c;
+  }
+  o.password[kUpdatePasswordLength] = 0;
+  offer = o;
+  return true;
+}
+
+std::string updateNetworkName(uint32_t networkId) {
+  char name[32];
+  snprintf(name, sizeof(name), "SplitFlap-update-%06X", static_cast<unsigned>(networkId & 0xFFFFFF));
+  return name;
 }
 
 }  // namespace sf

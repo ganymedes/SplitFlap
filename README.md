@@ -31,8 +31,9 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 - **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
 - **Debugging on the web page:** each module's state, hall sensor and bus counters, *Identify*, test flaps for one module or the whole row, the zero offset in half flaps, jog, and a log of the master's messages.
+- **Updating the modules' firmware from the master** over WiFi (*Update modules*, see [Updating the modules](#updating-the-modules)). Added 2026-12-09, not yet tested on hardware.
 
-**Not yet:** updating the modules' firmware from the master. Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps, then the whole row of 10 (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). The web page's debugging tools (added 2026-12-07) are tested on that row: the new columns, *Identify*, a test flap and *End test*, jog, *Zero here* and the live magnet reading, the log, and *Test the row* with every flap (all 10 modules followed, no stalls) with the position digits and with the same flap (`A` on all 10).
+Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps, then the whole row of 10 (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). The web page's debugging tools (added 2026-12-07) are tested on that row: the new columns, *Identify*, a test flap and *End test*, jog, *Zero here* and the live magnet reading, the log, and *Test the row* with every flap (all 10 modules followed, no stalls) with the position digits and with the same flap (`A` on all 10).
 
 **Flash it** over USB, with 12 V on 12VIN for the motor and the converter's output unplugged (see [Power](#power)), then open the serial console at 115200 baud. The web page is built into the firmware, so there's no `uploadfs` step:
 
@@ -79,6 +80,7 @@ On the master, `help` also lists these:
 | `order` | Open the order wizard: every module shows a letter (see [Setting up the row](#setting-up-the-row)) |
 | `order <letters>` | Save the order, the letters from left to right (`-` for a place without a module); `order cancel` closes the wizard |
 | `calibrate-all` | Every module looks for its magnet again |
+| `update-modules [stop]` | Give every module that runs another build the master's firmware over WiFi, one after the other (see [Updating the modules](#updating-the-modules)); progress in the log |
 | `log [clear]` | The master's recent messages, as in the web page's *Log*; `log clear` empties it |
 | `i2c-read <address> [times]` | Read a module's reply and show its bytes (to find bus problems), e.g. `i2c-read 0x09 4` |
 | `module <position\|chip> <action>` | Control one module from the master. Actions: `calibrate`, `zero <steps>`, `zero here`, `jog <steps>`, `speed <rpm>`, `drive wave\|full`, `reboot`. Example: `module 3 zero 120`. `jog` and `zero here` work only while the module stands still after finding its magnet |
@@ -122,6 +124,7 @@ The web page shows what's on the display now, and lets you:
 - show a text or the time, aligned, permanently or for a few seconds, with a preview of the pages
 - see every place of the row and its module, look for modules, set the order, calibrate one module or all, set a module's zero offset, drive and speed, and the speed of all modules at once (a new value shows in grey italics until the module confirms it, usually within a second; if it doesn't within 8 seconds, the page says so and shows the module's value again)
 - find problems (see *Debugging* below): identify a module, test flaps, the zero offset in half flaps, jog, and the log
+- update the modules' firmware to the master's (*Update modules*)
 - change the settings: name, number of modules, flap set (`Ä Ö Ü` or `$ & #`), seconds per page, time zone and time server
 - see the firmware, WiFi and memory, restart, forget the WiFi
 - run console commands
@@ -139,7 +142,7 @@ The web page shows what's on the display now, and lets you:
 - *Running*: time since the module's start, and the restarts the master noticed since the last scan. It notices a restart when the module's uptime or a counter goes back, so a restart within the module's first minute, without stalls or rejected messages, goes unnoticed.
 - *State* also says when a module runs other firmware than the master.
 
-Flash the modules with the same build as the master. Older module firmware rejects *Jog* and *Zero here* (they count as rejected messages), and reports the magnet only as the motor last saw it while turning.
+Give the modules the master's build (*Update modules*, see below). Older module firmware rejects *Jog* and *Zero here* (they count as rejected messages), and reports the magnet only as the motor last saw it while turning.
 
 *Identify* makes that module show `?` for 10 seconds (`!` if it showed `?`), so you can find it on the row. *Tools* opens a row under the module: show a test flap, change the zero offset in half flaps or single steps (see *Setting the zero offset*), jog, *Zero here*, calibrate, restart the module, and its steps per turn and firmware.
 
@@ -147,7 +150,9 @@ Flash the modules with the same build as the master. Older module firmware rejec
 
 The *Log* lists the master's last 32 messages, newest first: its start and restart reason, WiFi and time, modules found, lost, back, restarted or stalled, rejected messages, and what was changed on the web page (also commands typed into its console). The serial console shows the same lines. The log is kept in memory only, so it starts empty after a restart.
 
-**Firmware update over WiFi:** open http://splitflap-xxxxxx.local/update and upload `.pio/build/rewrite/firmware.bin` (from `pio run -e rewrite`). This updates the master only.
+**Firmware update over WiFi:** open http://splitflap-xxxxxx.local/update and upload `.pio/build/rewrite/firmware.bin` (from `pio run -e rewrite`). This updates the master only; then update the modules from it.
+
+<a id="updating-the-modules"></a>**Updating the modules:** every build gets a new random ID, so after the master's update the module table says *other firmware* on the modules. Click **Update modules** (or type `update-modules` on the master): the master gives each module that runs another build its own firmware, one module after the other, about half a minute each. For that, it opens a WiFi of its own, `SplitFlap-update-XXXXXX` (WPA2, a new random password each time, on its own WiFi's channel), and tells the module over I2C to join it. The module waits until its motor stands still, joins, downloads `/firmware.bin` from the master, checks it (MD5), flashes it and restarts. Meanwhile it takes no flaps, and while it downloads and flashes it doesn't answer on the bus (the table says *updating its firmware*). The master closes its WiFi when the last module is done. A bar on the web page shows each module's progress, with *Stop*; the log lists the results. Possible results: *updated*, *too old to update itself* (its firmware is from before 2026-12-09 and rejects the offer: flash it once over USB, after that the button works for it), *couldn't join the master's update WiFi*, *failed* (download or flashing; the module goes on with its old firmware), *doesn't answer*. While the master sends the firmware to a module (some seconds), it doesn't answer the web page and doesn't drive the display. The modules' settings stay. This only works while the master is on its WiFi. The master's firmware can't be updated this way: use its */update* page.
 
 ### Setting up the row
 The master drives the other modules over the I2C cable. The master board needs the two 4.7 kΩ pullups on SDA and SCL (see [Building Notes](#building-notes)), and every module needs its 12 V.
@@ -167,7 +172,7 @@ The master's API takes and returns JSON. There's no login (meant for a home netw
 
 | Method | Path | Does |
 |---|---|---|
-| GET | `/api/status` | Everything below in one: name, network, time, firmware, display, modules, `orderWizard` (open or not), `test` (the running test, or `null`) and `logCount` (log lines since the start; it changes when a line is added) |
+| GET | `/api/status` | Everything below in one: name, network, time, firmware, display, modules, `orderWizard` (open or not), `test` (the running test, or `null`), `update` (the last update of the modules, or `null`: `running`, `build`, `network` (the update WiFi while it's open), `modules` with `chipId` and `result`: `waiting`, `running`, `updated`, `old firmware`, `no wifi`, `failed`, `no answer`, `stopped`) and `logCount` (log lines since the start; it changes when a line is added) |
 | GET | `/api/display` | What's shown: `line`, `pages`, `page`, `permanent`, `temporary` (with `secondsLeft`) |
 | POST | `/api/display` | Show a text: `text`, `align` (`none`, `left`, `center`, `right`; default `center`), `seconds` (0 = until changed) |
 | POST | `/api/clock` | Show the time: `format` (strftime, default `%H:%M`), `align`, `seconds` |
@@ -175,8 +180,11 @@ The master's API takes and returns JSON. There's no login (meant for a home netw
 | POST | `/api/preview` | Like `/api/display` (add `?kind=clock` for a clock), but only returns the `pages` |
 | GET | `/api/settings` | The settings |
 | PATCH or POST | `/api/settings` | Change settings: `name`, `width`, `flapSet` (`umlauts` or `symbols`), `pageSeconds`, `timezone`, `ntpServer` |
-| GET | `/api/modules` | The master and the modules on the bus: `position`, `address`, `state`, `flap`, `magnet` (at the hall sensor now), `testFlap` (`null` if not under test), `stalls`, `badFrames` (rejected messages), `missedPolls` and `restarts` (since the last scan), `lastSeenSeconds`, `uptimeMinutes`, `missing` (doesn't answer), and `zeroOffset`, `stepsPerRev`, `rpm`, `drive`, `build`, `sameFirmware` (`null` until the master has read them) |
+| GET | `/api/modules` | The master and the modules on the bus: `position`, `address`, `state`, `flap`, `magnet` (at the hall sensor now), `updating` (it took a firmware update offer), `testFlap` (`null` if not under test), `stalls`, `badFrames` (rejected messages), `missedPolls` and `restarts` (since the last scan), `lastSeenSeconds`, `uptimeMinutes`, `missing` (doesn't answer), and `zeroOffset`, `stepsPerRev`, `rpm`, `drive`, `build`, `sameFirmware` (`null` until the master has read them) |
 | POST | `/api/modules/scan` | Look for modules now: `found`, `moved`, `unresolved` (addresses that still give mixed replies), `modules` |
+| POST | `/api/modules/update` | Give every module that answers and runs another build the master's firmware, one after the other (see [Updating the modules](#updating-the-modules)); returns the `update` object as in `/api/status`, or 409 with the reason |
+| POST | `/api/modules/update/stop` | Stop the update: no more modules get it (the module at its turn fails and keeps its firmware) |
+| GET | `/firmware.bin` | The master's firmware, as in its flash, with an `x-MD5` header (the modules download it during an update) |
 | PATCH | `/api/modules` | Change the master and every module that answers: `rpm` (1–30), `drive` (`wave` or `full`). Returns the chip IDs in `changed` and `failed` |
 | PATCH | `/api/modules/{id}` | Change one module: `zeroOffset` (0–4095 steps), `rpm` (1–30), `drive` (`wave` or `full`) |
 | POST | `/api/modules/{id}/calibrate` | Calibrate one module |

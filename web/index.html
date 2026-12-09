@@ -74,6 +74,7 @@
       <button type="button" id="scan">Find modules</button>
       <button type="button" id="calibrateAll">Calibrate all</button>
       <button type="button" id="orderStart">Set order</button>
+      <button type="button" id="updateModules" title="Give every module that runs another build the master's firmware, over WiFi">Update modules</button>
       <span class="inline allrpm">
         <span>Speed of all</span>
         <input type="number" id="allRpm" min="1" max="30" title="1–30 rpm, for the master and every module">
@@ -82,6 +83,12 @@
       </span>
     </div>
     <p id="modulesMsg" class="msg"></p>
+
+    <div id="updateBanner" class="banner" hidden>
+      <span id="updateText"></span>
+      <button type="button" id="updateStop">Stop</button>
+      <button type="button" id="updateClose">Close</button>
+    </div>
 
     <div id="testBanner" class="banner" hidden>
       <span id="testText"></span>
