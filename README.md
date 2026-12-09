@@ -31,7 +31,7 @@ The new firmware is in [src/v2](src/v2), with its hardware-independent parts in 
 - **Module:** motor and hall sensor, serial console, status LED, and the module's side of the I2C bus for the coming master.
 - **Master:** WiFi setup, network name, time (NTP), web page, REST API and firmware upload over WiFi. It drives the other modules over I2C: finds them, sets their order with the order wizard, and sends them their flaps.
 - **Debugging on the web page:** each module's state, hall sensor and bus counters, *Identify*, test flaps for one module or the whole row, the zero offset in half flaps, jog, and a log of the master's messages.
-- **Updating the modules' firmware from the master** over WiFi (*Update modules*, see [Updating the modules](#updating-the-modules)). Added 2026-12-09 and tested on the row of 10: all 9 modules in about 3½ minutes, with their settings kept.
+- **Updating the modules' firmware from the master** over WiFi (*Update modules*, see [Updating the modules](#updating-the-modules)). Added 2026-12-09 and tested on the row of 10: all 9 modules in 3 minutes, with their settings kept. Close the web page before you upload firmware to the master.
 
 Tested on hardware so far: the master and one module on the bench with short wires and no pullups, then a row of 7 modules with motors and flaps, then the whole row of 10 (finding the modules, status and info replies, zero offsets, drive mode, order wizard, sending the flaps). The web page's debugging tools (added 2026-12-07) are tested on that row: the new columns, *Identify*, a test flap and *End test*, jog, *Zero here* and the live magnet reading, the log, and *Test the row* with every flap (all 10 modules followed, no stalls) with the position digits and with the same flap (`A` on all 10).
 
@@ -156,9 +156,34 @@ Give the modules the master's build (*Update modules*, see below). Older module 
 
 The *Log* lists the master's last 32 messages, newest first: its start and restart reason, WiFi and time, modules found, lost, back, restarted or stalled, rejected messages, and what was changed on the web page (also commands typed into its console). The serial console shows the same lines. The log is kept in memory only, so it starts empty after a restart.
 
-**Firmware update over WiFi:** open http://splitflap-xxxxxx.local/update and upload `.pio/build/rewrite/firmware.bin` (from `pio run -e rewrite`). This updates the master only; then update the modules from it.
+<a id="updating-the-modules"></a>**Updating the firmware over WiFi:** first the master, then the master updates the modules. USB is only needed for a module whose firmware is from before 2026-12-09.
 
-<a id="updating-the-modules"></a>**Updating the modules:** every build gets a new random ID, so after the master's update the module table says *other firmware* on the modules. Click **Update modules** (or type `update-modules` on the master): the master gives each module that runs another build its own firmware, one module after the other, about 20 seconds each. For that, it opens a WiFi of its own, `SplitFlap-update-XXXXXX` (WPA2, a new random password each time, on its own WiFi's channel), and tells the module over I2C to join it. The module waits until its motor stands still, joins, downloads `/firmware.bin` from the master, checks it (MD5), flashes it and restarts. Meanwhile it takes no flaps, and while it downloads and flashes it doesn't answer on the bus (the table says *updating its firmware*). The master closes its WiFi when the last module is done. A bar on the web page shows each module's progress, with *Stop*; the log lists the results. Possible results: *updated*, *too old to update itself* (its firmware is from before 2026-12-09 and rejects the offer: flash it once over USB, after that the button works for it), *couldn't join the master's update WiFi* (twice: after the first time the master offers it once more), *failed* (download or flashing; the module goes on with its old firmware), *doesn't answer*. While a module downloads (about 15 seconds), the master doesn't read the bus, and it answers the web page and the API only with a short *busy* (503): it has no memory to spare for more. The page then says *a module downloads the firmware* and keeps its last state; the display goes on. The modules' settings stay. This only works while the master is on its WiFi. The master's firmware can't be updated this way: use its */update* page. Close the master's web page everywhere first: an upload needs most of the master's free memory (about 17 KB), and with the page's requests on top it ran out on our row and crashed. Then the master restarts with its old firmware, and you upload again.
+> **Close the Split-Flap web page everywhere first** (computer, phone, tablet). An open page asks the master for its status every 2 seconds, and the master has too little free memory (about 17 KB) for that and an upload at the same time: it can crash in the middle of the upload.
+
+1. Build: `pio run -e rewrite`
+2. Close the web page on every device.
+3. Upload `.pio/build/rewrite/firmware.bin` to the master, on http://splitflap-xxxxxx.local/update or with
+   `curl -m 60 -F "firmware=@.pio/build/rewrite/firmware.bin" http://splitflap-xxxxxx.local/update`.
+   It takes about 10 seconds and ends with *Update Success*; then the master restarts.
+4. Check that the master runs the new build: the first line of its log shows the build ID. If it's the old one, the upload failed: do step 3 again. If the master doesn't answer any more, switch the power off and on, then do step 3 again.
+5. Update the modules: click **Update modules** on the web page, or type `update-modules` on the master's console, or
+   `curl -X POST http://splitflap-xxxxxx.local/api/modules/update`.
+   It takes about 20 seconds per module; leave the power on until it's done.
+6. The log ends with *Update: done, 9 of 9 modules updated*. If a module is missing, start step 5 again: it only updates the modules that still run another build.
+
+*How it works:* every build gets a new random ID, so after the master's update the module table says *other firmware* on the modules. The master gives each of them its own firmware, one after the other. For that, it opens a WiFi of its own, `SplitFlap-update-XXXXXX` (WPA2, a new random password each time, on the same channel as its WiFi), and tells the module over I2C to join it. The module waits until its motor stands still, joins, downloads `/firmware.bin` from the master, checks it (MD5), flashes it and restarts; its settings stay. Meanwhile it takes no flaps and doesn't answer on the bus (the table says *updating its firmware*). While it downloads (about 15 seconds), the master doesn't read the bus, and it answers the web page and the API only with a short *busy* (503). The page then says *a module downloads the firmware* and keeps its last state. The master closes its WiFi after the last module. This only works while the master is on its WiFi.
+
+*Results* (in the log, and in a bar on the web page with *Stop*):
+- *updated*
+- *too old to update itself*: its firmware is from before 2026-12-09 and rejects the offer. Flash it once over USB.
+- *couldn't join the master's update WiFi*: twice, the master offers it a second time by itself
+- *failed*: the download or the flashing; the module goes on with its old firmware
+- *doesn't answer*
+
+*What we saw on the row of 10 (2026-12-09):*
+- Uploads to the master failed 5 times out of 12 while we hadn't closed the web page on purpose, and worked both times after closing it everywhere. After most failures the master restarted by itself with its old firmware; once its web server stopped answering and it needed a power cycle. The crash logs point to the SDK's WiFi code running out of memory. That the open page tips it over is our conclusion from this, not a measurement.
+- With the final firmware, the master updated all 9 modules at the first try in 3 minutes. The page was closed and the update was started through the API. With the page open, *Update modules* isn't tested with this firmware yet.
+- In the run before, one module couldn't join the update WiFi and worked when the update was started again. That's why the master now offers it twice.
 
 ### Setting up the row
 The master drives the other modules over the I2C cable. The master board needs the two 4.7 kΩ pullups on SDA and SCL (see [Building Notes](#building-notes)), and every module needs its 12 V.
